@@ -35,34 +35,38 @@ public class SettingsActivity extends Screen {
     private static final int PICK_WALLPAPER = 41;
     private static final int PICK_LOOK = 42;
     private static final int PICK_GALLERY = 43;
+    /** The shelf the TV's own settings file starts with (its packages, in the order drawn). */
+    private static final String DEFAULT_SHELF = "com.google.android.youtube.tv,com.aynaott.apps,"
+            + "com.alphainventor.filemanager,com.android.vending,com.vstv.tv.assistant,com.android.tv.settings,"
+            + "com.internet.tvbrowser";
 
     /** The choices of each word setting and how they read on the phone: the TV's values on the left. */
     private static final Map<String, String[]> CHOICES = new LinkedHashMap<>();
     static {
-        CHOICES.put("theme", new String[]{"auto", "light", "dark", "schedule",
-                "Auto (the TV's time)", "Light", "Dark", "Light and dark by time"});
-        CHOICES.put("temperature", new String[]{"auto", "C", "F", "Automatic", "Celsius (°C)", "Fahrenheit (°F)"});
-        CHOICES.put("clock", new String[]{"auto", "24", "12", "Automatic", "24-hour", "12-hour"});
+        CHOICES.put("theme", new String[]{"light", "auto", "dark", "schedule",
+                "Light", "Auto (the TV's time)", "Dark", "Light and dark by time"});
+        CHOICES.put("temperature", new String[]{"C", "auto", "F", "Celsius (°C)", "Automatic", "Fahrenheit (°F)"});
+        CHOICES.put("clock", new String[]{"12", "auto", "24", "12-hour", "Automatic", "24-hour"});
         CHOICES.put("topContent", new String[]{"picks", "continue", "none", "Picks (recommendations)", "Continue Watching", "Nothing"});
         CHOICES.put("recents", new String[]{"off", "drawer", "home", "Off", "In the bottom drawer", "Drawer and Home twice"});
         CHOICES.put("powerOn", new String[]{"tv", "home", "live", "The TV's choice", "Free My TV", "Live TV"});
-        CHOICES.put("forecast", new String[]{"hours", "days", "Next 6 hours", "Next 5 days"});
-        CHOICES.put("blur", new String[]{"0", "1", "2", "None", "A little", "More"});
+        CHOICES.put("forecast", new String[]{"days", "hours", "Next 5 days", "Next 6 hours"});
+        CHOICES.put("blur", new String[]{"2", "0", "1", "More", "None", "A little"});
     }
 
     /** The booleans as they read, with their defaults from the TV (Prefs). */
     private static final Object[][] BOOLEANS = {
-            {"statusicons", "Status icons (Wi-Fi, Bluetooth, USB)", false},
-            {"cornerclock", "A small clock at the top right", false},
-            {"sounds", "The soft click when moving around", true},
+            {"statusicons", "Status icons (Wi-Fi, Bluetooth, USB)", true},
+            {"cornerclock", "A small clock at the top right", true},
+            {"sounds", "The soft click when moving around", false},
             {"quotes", "The coins and the USD/BDT rate row", true},
             {"fx", "Show the local rate (USD/BDT)", true},
             {"weather", "The weather card", true},
             {"hideAnimation", "Hide cartoons and anime from the picks", false},
             {"photos", "My Photos (sent from a computer)", true},
-            {"appFolders", "App folders in the drawer", false},
+            {"appFolders", "App folders in the drawer", true},
             {"shelfRecent", "Recent apps on the shelf", false},
-            {"androidapps", "Android apps in the drawer", false},
+            {"androidapps", "Android apps in the drawer", true},
             {"saverWatch", "Opening the screensaver's title with OK", false},
             {"burnin", "Pixel shift against burn-in", false},
             {"bluetoothaudio", "Bluetooth audio in the sound settings", false},
@@ -183,6 +187,7 @@ public class SettingsActivity extends Screen {
             language();
             remote();
             listMetrics();
+            shelf();
             currency();
             location();
             wallpaper();
@@ -193,6 +198,13 @@ public class SettingsActivity extends Screen {
     }
 
     // MARK: - The rows
+
+    /** Every editable row is one line, however narrow the phone: no wrapped package or button name. */
+    private TextView oneLine(TextView t) {
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
 
     /** Top buttons: the order the TV draws them in, checked to show, with arrows to move (the first is leftmost). */
     private void topButtons() {
@@ -214,7 +226,7 @@ public class SettingsActivity extends Screen {
             for (int i = 0; i < order.size(); i++) {
                 final int at = i;
                 LinearLayout row = Ui.settingRow(this);
-                TextView t = Ui.text(this, (at + 1) + ". " + labelOf(names, labels, order.get(at)), 15, Ui.TEXT);
+                TextView t = oneLine(Ui.text(this, (at + 1) + ". " + labelOf(names, labels, order.get(at)), 15, Ui.TEXT));
                 row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
                 if (at > 0) row.addView(smallButton("↑", () -> {
                     Collections.swap(order, at, at - 1);
@@ -234,7 +246,7 @@ public class SettingsActivity extends Screen {
                 final String key = names[i];
                 if (order.contains(key)) continue;
                 LinearLayout add = Ui.settingRow(this);
-                add.addView(Ui.text(this, "+ " + labels[i], 15, Ui.ACCENT_2));
+                add.addView(oneLine(Ui.text(this, "+ " + labels[i], 15, Ui.ACCENT_2)));
                 add.setOnClickListener(v -> {
                     order.add(key);
                     draw[0].run();
@@ -415,6 +427,66 @@ public class SettingsActivity extends Screen {
             row.addView(b);
             card.addView(row);
         }
+        list.addView(card, Ui.cardLp(this));
+    }
+
+    /** The shelf: packages from left to right, one per line, with ↑ ↓ to order, × to remove and a field to add. */
+    private void shelf() {
+        LinearLayout card = sectionCard("Shelf", "Apps on the TV's bottom shelf, from left to right. One row per app.");
+        final List<String> order = new ArrayList<>();
+        String saved = tvSettings.optString("shelf", DEFAULT_SHELF);
+        for (String p : saved.split(",")) if (!p.trim().isEmpty()) order.add(p.trim());
+
+        final LinearLayout rows = Ui.column(this);
+        final Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            rows.removeAllViews();
+            for (int i = 0; i < order.size(); i++) {
+                final int at = i;
+                LinearLayout row = Ui.settingRow(this);
+                row.addView(oneLine(Ui.text(this, (at + 1) + ". " + order.get(at), 13.5f, Ui.TEXT)),
+                        new LinearLayout.LayoutParams(0, -2, 1));
+                if (at > 0) row.addView(smallButton("↑", () -> {
+                    Collections.swap(order, at, at - 1);
+                    draw[0].run();
+                }));
+                if (at < order.size() - 1) row.addView(smallButton("↓", () -> {
+                    Collections.swap(order, at, at + 1);
+                    draw[0].run();
+                }));
+                row.addView(smallButton("×", () -> {
+                    order.remove(at);
+                    draw[0].run();
+                }));
+                rows.addView(row);
+            }
+            StringBuilder joined = new StringBuilder();
+            for (String p : order) joined.append(joined.length() == 0 ? "" : ",").append(p);
+            put("shelf", joined.toString());
+        };
+        draw[0].run();
+        card.addView(rows);
+
+        final EditText add = field("");
+        add.setHint("Package name, e.g. com.walatv.app");
+        Ui.addWithTop(card, add, 10);
+        Button addButton = Ui.button(this, "Add to shelf", false);
+        addButton.setOnClickListener(v -> {
+            String p = add.getText().toString().trim().replaceAll("[^A-Za-z0-9._]", "");
+            if (p.isEmpty()) {
+                Note.show(this, "Type a package name first.");
+                return;
+            }
+            if (!order.contains(p)) {
+                order.add(p);
+                draw[0].run();
+                add.setText("");
+                Note.show(this, p + " added. Press 'Send the changes to the TV'.");
+            } else {
+                Note.show(this, "That app is already on the shelf.");
+            }
+        });
+        Ui.addWithTop(card, addButton, 8);
         list.addView(card, Ui.cardLp(this));
     }
 

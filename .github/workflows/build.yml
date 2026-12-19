@@ -93,4 +93,9 @@ jobs:
             1.9 (10): a TV with no Free My TV installed at all is handled from the phone. The first TV operation now
             downloads the TV app from its GitHub release and installs it over ADB, with progress on the phone screen,
             then runs the requested op. A TV with an older build missing the remote endpoint is refreshed the same way.
+
+            2.0 (11): settings and wallpaper pushes retry up to three times instead of failing on the first dropped socket;
+            the Shelf can be reordered, added to and removed one package per line; Top Buttons are one line per row too;
+            starting values match the TV's own freemytv-settings.json (theme, clock, blur, folders, Android apps, icons).
+            Use Free My TV 3.3 on the TV for WalaTV to open on the last channel again.
           fail_on_unmatched_files: true
