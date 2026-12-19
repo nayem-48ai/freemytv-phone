@@ -118,8 +118,10 @@ abstract class Screen extends Activity {
             one.setPadding(FixUi.dp(a, 2), FixUi.dp(a, 4), FixUi.dp(a, 2), FixUi.dp(a, 4));
             TextView glyph = FixUi.text(a, p.glyph, 19, here ? 0xff40cf8a : 0xff74838d);
             glyph.setGravity(Gravity.CENTER);
-            TextView label = FixUi.strong(a, p.label, 10.5f, here ? 0xff40cf8a : 0xff74838d);
+            TextView label = FixUi.strong(a, p.label, 10f, here ? 0xff40cf8a : 0xff74838d);
             label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             one.addView(glyph);
             one.addView(label);
             if (here) one.setBackground(FixUi.round(a, FixUi.tint(0xff40cf8a, 0.10f), 16, 0));

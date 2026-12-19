@@ -87,5 +87,6 @@ jobs:
 
             1.7 (8): WalaTV installs retry up to three times with a fresh file each time, so a dropped adb socket doesn't
             need you to try again. Install now runs Free My TV 3.1 on the TV, where one "Activate premium" tap also hides
-            the promo channel. The Settings screen's headline is a single clean line instead of wrapped text.
+            the promo channel. The Settings screen's headline and the bottom bar labels are single clean lines instead of
+            wrapping on a narrow phone. Use Free My TV 3.2 on the TV for the launcher fix.
           fail_on_unmatched_files: true
