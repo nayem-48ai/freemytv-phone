@@ -32,6 +32,29 @@ final class Files {
         }
     }
 
+    /** A small file bundled in the APK (the WalaTV Key), read without touching the file system. */
+    static byte[] asset(Context c, String name) throws IOException {
+        java.io.InputStream in = null;
+        try {
+            in = c.getAssets().open(name);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            return out.toByteArray();
+        } finally {
+            if (in != null) try { in.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    /** The bundled asset's bytes, or null when this build doesn't carry it. */
+    static byte[] assetOrNull(Context c, String name) {
+        try {
+            return asset(c, name);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** The picked file's name (the last part of its URI or its display name), cleaned for a shell path. */
     static String name(Context c, Uri uri) {
         String shown = null;

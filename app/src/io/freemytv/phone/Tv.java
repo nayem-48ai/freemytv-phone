@@ -65,11 +65,20 @@ final class Tv {
         return call("walatv-status", null);
     }
 
-    /** Pushes WalaTV's activation file and points the remote's Netflix button at WalaTV. */
+    /**
+     * Pushes WalaTV's activation file and points the remote's Netflix button at WalaTV. A null activation means
+     * "use the file sent last time": the TV still maps the button and reads the Key back.
+     */
     JSONObject walatvActivate(byte[] activation) throws IOException, JSONException {
+        if (activation == null) return call("walatv-activate", null);
         adb.push(activation, Const.WALATV_IN);
         adb.shell("chmod 644 " + Const.WALATV_IN);
         return call("walatv-activate", Const.WALATV_IN);
+    }
+
+    /** Hides WalaTV's promo channel, turns off auto-play and auto-fastest on the TV. */
+    JSONObject walatvPrefs() throws IOException, JSONException {
+        return call("walatv-prefs", null);
     }
 
     /** Hands the TV a picture for the photos inbox (the wallpaper behind Free My TV's home screen). */

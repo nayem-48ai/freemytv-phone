@@ -3,7 +3,6 @@ package io.freemytv.phone;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -11,13 +10,16 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 /**
- * WalaTV on the TV: is it installed, is its Key Active (paid), and the ad-free setup as one action. Reading the
- * activation needs root on the TV, so the status says so plainly instead of guessing when it can't see it.
+ * WalaTV on the TV in one place: install it, turn on the paid (ad-free) Key, hide its promo channel, and map the
+ * Netflix button. Every action sends an op to Free My TV on the TV, which makes the change with root there; the phone
+ * holds no WalaTV binary and runs no commands for the person.
  */
 public class WalaActivity extends Screen {
     private static final int PICK = 31;
     private LinearLayout card;
+    private TextView note;
     private JSONObject status;
+    private boolean busy;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -29,25 +31,30 @@ public class WalaActivity extends Screen {
     }
 
     @Override void refresh() {
+        if (busy) return;
         body.removeAllViews();
-
-        LinearLayout hero = addHero(Ui.HERO[3]);
-        hero.addView(Ui.overline(this, "WalaTV"));
-        String state = status == null ? "Reading…"
+        String state = status == null ? "Checking…"
                 : !status.optBoolean("installed", false) ? "Not installed"
                 : status.optBoolean("paid", false) ? "Key active" : "Free key";
-        hero.addView(Ui.display(this, state));
-        hero.addView(Ui.text(this, "The live TV app on this TV. Free My TV's Netflix button can open it.", 13.5f, Ui.DIM));
+        header("WalaTV", state,
+                status == null ? null : (!status.optBoolean("installed", false) ? "NOT ON TV"
+                        : status.optBoolean("paid", false) ? "PREMIUM" : "FREE"),
+                status != null && status.optBoolean("paid", false) ? 0xff06210f : 0xff94a4ae,
+                status != null && status.optBoolean("paid", false) ? 0xff40cf8a : FixUi.tint(0xff94a4ae, 0.15f));
+        lede("The live TV app on this TV. Free My TV's Netflix button can open it.");
+        note = noteSlot();
 
-        card = Ui.card(this);
-        body.addView(card, Ui.cardLp(this));
-        if (status == null) check();
-        else paint();
+        card = FixUi.card(this);
+        body.addView(card, FixUi.full(this, 12));
+        if (status == null) {
+            card.addView(FixUi.hint(this, "Reading WalaTV on the TV…"));
+            check();
+        } else {
+            paint();
+        }
     }
 
     private void check() {
-        card.removeAllViews();
-        card.addView(Ui.body(this, "Reading WalaTV on the TV…"));
         Talk.onTv(this, tv -> {
             // WalaTV's activation lives in its private folder: ask for root first, which some TVs allow.
             tv.root();
@@ -62,10 +69,15 @@ public class WalaActivity extends Screen {
             @Override public void failed(String message) {
                 if (!Talk.isShown(WalaActivity.this)) return;
                 status = null;
-                card.removeAllViews();
-                card.addView(Ui.text(WalaActivity.this, "WalaTV couldn't be checked", 16, Ui.DANGER));
-                Ui.add(card, Ui.body(WalaActivity.this, message));
-                addButtons();
+                body.removeAllViews();
+                header("WalaTV", "No answer");
+                lede("The TV didn't answer just now.");
+                LinearLayout c = FixUi.card(WalaActivity.this);
+                c.addView(FixUi.hint(WalaActivity.this, message));
+                body.addView(c, FixUi.full(WalaActivity.this, 12));
+                Button again = FixUi.primary(WalaActivity.this, "Try again");
+                again.setOnClickListener(v -> refresh());
+                body.addView(again, FixUi.full(WalaActivity.this, 12));
             }
         });
     }
@@ -76,66 +88,81 @@ public class WalaActivity extends Screen {
         if (s == null) return;
         boolean adb = s.optBoolean("adb", true);
         if (!adb) {
-            card.addView(Ui.text(this, "The TV couldn't be reached", 16, Ui.DANGER));
-            Ui.add(card, Ui.body(this, s.optString("adbError", "unknown reason")));
-            addButtons();
+            card.addView(FixUi.strong(this, "The TV couldn't be reached", 18, 0xffe5695b));
+            card.addView(FixUi.hint(this, s.optString("adbError", "unknown reason")));
+            actions();
             return;
         }
         boolean installed = s.optBoolean("installed", false);
-        boolean readable = s.optBoolean("readable", false);
         boolean paid = s.optBoolean("paid", false);
-
-        LinearLayout head = Ui.row(this);
-        head.addView(Ui.text(this, "WalaTV", 17, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(Ui.pill(this, !installed ? "NOT INSTALLED" : paid ? "KEY ACTIVE" : "FREE",
-                !installed ? Ui.DIM : Ui.ON_ACCENT, !installed ? Ui.tint(Ui.DIM, 0.14f)
-                        : Ui.ACCENT));
-        card.addView(head);
-
+        card.addView(FixUi.label(this, installed ? "On the TV" : "Not on the TV"));
+        card.addView(FixUi.strong(this, installed ? "WalaTV is installed" : "WalaTV isn't installed", 17, 0xffeef5f1));
         String version = s.optString("versionName", "");
-        card.addView(Ui.body(this, installed ? ("Installed" + (version.isEmpty() ? "" : " · v" + version)) : "Not found on the TV."));
+        card.addView(FixUi.hint(this, installed
+                ? (version.isEmpty() ? "Installed." : "Installed, version " + version)
+                : "Get it from walatv.top and install it on the TV from here."));
 
         if (installed) {
-            if (readable) {
-                String plan = s.optString("plan", "free");
-                String key = s.optString("licenseKey", "");
-                card.addView(Ui.body(this, "Plan: " + plan + (key.isEmpty() ? "" : " · key " + key)));
-                if (paid) Ui.addBody(card, Ui.text(this, "This TV's WalaTV reports an active paid Key.", 13, Ui.ACCENT));
-                else Ui.addBody(card, Ui.text(this, "The Key isn't active. Send an activation file below.", 13, Ui.WARN));
-            } else {
-                Ui.addBody(card, Ui.text(this, "The Key can't be read without root on the TV." +
-                        (s.optString("hint").isEmpty() ? "" : " " + s.optString("hint")), 13, Ui.WARN));
-            }
+            FixUi.space(card, 12);
+            card.addView(FixUi.row(this, paid ? "\u2714" : "\u25cb", paid ? 0xff40cf8a : 0xffe5b054,
+                    paid ? "Paid Key is active" : "Free Key",
+                    s.optBoolean("readable", false) ? "Plan: " + s.optString("plan", "free")
+                            : "Root on the TV is needed to read the Key.", null));
+            FixUi.divider(this, card);
+            card.addView(FixUi.row(this, s.optBoolean("promoHidden", false) ? "\u2714" : "\u25cb",
+                    s.optBoolean("promoHidden", false) ? 0xff40cf8a : 0xffe5b054,
+                    s.optBoolean("promoHidden", false) ? "Promo channel hidden" : "Promo channel still showing",
+                    "Hide it, and turn off auto-play and auto-fastest, with one tap below.", null));
         }
-        addButtons();
+        actions();
     }
 
-    private void addButtons() {
-        Button rescan = Ui.button(this, "Check again", true);
-        rescan.setOnClickListener(v -> {
+    private void actions() {
+        boolean installed = status != null && status.optBoolean("installed", false);
+        section(installed ? "Set it up" : "Get it on the TV");
+
+        if (!installed) {
+            LinearLayout get = FixUi.card(this);
+            get.addView(FixUi.body(this, "The app comes from walatv.top. Download it here, then this phone installs it "
+                    + "on the TV over its network debugging — nothing is built or stored in this app."));
+            Button download = FixUi.primary(this, "Download and install on the TV");
+            download.setOnClickListener(v -> open(DownloadActivity.class,
+                    DownloadActivity.WHAT, DownloadActivity.WALATV));
+            FixUi.addWithTop(get, download, 14);
+            body.addView(get, FixUi.full(this, 12));
+        } else {
+            LinearLayout setup = FixUi.card(this);
+            Button premium = FixUi.primary(this, "Activate premium (ad-free)");
+            premium.setOnClickListener(v -> activate(Files.assetOrNull(this, Const.WALATV_ASSET)));
+            setup.addView(premium);
+            Button promo = FixUi.quiet(this, "Hide the promo channel");
+            promo.setOnClickListener(v -> prefs());
+            FixUi.addWithTop(setup, promo, 8);
+            body.addView(setup, FixUi.full(this, 12));
+
+            section("If you have your own Key");
+            LinearLayout more = FixUi.sheet(this);
+            more.addView(FixUi.row(this, "\u25b6", 0xffe5b054, "Choose an activation file…",
+                    "Use your own WalaTV activation XML", () -> pick()));
+            FixUi.divider(this, more);
+            more.addView(FixUi.row(this, "\u21ba", 0xff5aa9ff, "Map the Netflix button again",
+                    "Keep the Key that's already on the TV", () -> activate(null)));
+            body.addView(more, FixUi.full(this, 12));
+        }
+
+        LinearLayout feet = FixUi.row(this);
+        Button again = FixUi.quiet(this, "Check again");
+        again.setOnClickListener(v -> {
             status = null;
             refresh();
         });
-        Ui.addWithTop(card, rescan, 14);
-
-        boolean installed = status != null && status.optBoolean("installed", false);
-        if (!installed) {
-            // It isn't on the TV: the file comes from walatv.top's own page, downloaded here and sent over, so this
-            // app carries no copy of WalaTV and nothing here needs updating when WalaTV does.
-            Button get = Ui.button(this, "Get WalaTV on this phone", false);
-            get.setOnClickListener(v -> open(DownloadActivity.class, DownloadActivity.WHAT, DownloadActivity.WALATV));
-            Ui.addWithTop(card, get, 8);
-            Ui.addBody(card, Ui.body(this, "Then send it to the TV from the Remote Buttons screen, or install it "
-                    + "straight on the TV."));
-            return;
-        }
-
-        Button activate = Ui.button(this, "Choose an activation file…", false);
-        activate.setOnClickListener(v -> pick());
-        Ui.addWithTop(card, activate, 8);
-        Button setup = Ui.button(this, "Ad-free setup with the file I sent last time", false);
-        setup.setOnClickListener(v -> activate(null));
-        Ui.addWithTop(card, setup, 8);
+        feet.addView(again, new LinearLayout.LayoutParams(0, -2, 1));
+        Button find = FixUi.quiet(this, "Find the TV");
+        find.setOnClickListener(v -> open(ConnectActivity.class));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.leftMargin = FixUi.dp(this, 10);
+        feet.addView(find, lp);
+        FixUi.addWithTop(body, feet, 12);
     }
 
     private void pick() {
@@ -164,28 +191,57 @@ public class WalaActivity extends Screen {
         }, () -> Files.read(WalaActivity.this, uri, 256 * 1024));
     }
 
-    /** Pushes the activation file (when one was picked) and points the remote's Netflix button at WalaTV. */
+    /** Pushes the activation file (when one was given) and lets Free My TV do the rest on the TV. */
     private void activate(byte[] activation) {
+        busy = true;
+        note("Sending the activation to the TV…");
         Talk.onTv(this, tv -> {
-            JSONObject r;
-            if (activation != null) {
-                tv.root();
-                r = tv.walatvActivate(activation);
-            } else {
-                r = tv.walatvStatus();
-            }
-            return r;
+            tv.root();
+            return tv.walatvActivate(activation);
         }, new Talk.Then<JSONObject>() {
             @Override public void ok(JSONObject answer) {
+                busy = false;
                 if (!Talk.isShown(WalaActivity.this)) return;
-                if (activation != null) Note.bar(WalaActivity.this, "Sent. Reading WalaTV again…");
+                boolean ok = answer.optBoolean("ok", true);
+                Note.bar(WalaActivity.this, ok ? "Activation sent. Reading WalaTV again…"
+                        : answer.optString("error", "The TV didn't take it."));
                 status = null;
                 refresh();
             }
 
             @Override public void failed(String message) {
+                busy = false;
                 if (!Talk.isShown(WalaActivity.this)) return;
-                Note.stay(WalaActivity.this, "The TV didn't take it: " + message + ". Root is needed for WalaTV's activation.");
+                note(message);
+                Note.stay(WalaActivity.this, message);
+            }
+        });
+    }
+
+    /** Hides the promo channel on the TV (the same edit the computer tool does). */
+    private void prefs() {
+        busy = true;
+        note("Hiding the promo channel on the TV…");
+        Talk.onTv(this, tv -> {
+            tv.root();
+            return tv.walatvPrefs();
+        }, new Talk.Then<JSONObject>() {
+            @Override public void ok(JSONObject answer) {
+                busy = false;
+                if (!Talk.isShown(WalaActivity.this)) return;
+                boolean ok = answer.optBoolean("ok", true);
+                Note.bar(WalaActivity.this, ok ? (answer.optBoolean("changed", false)
+                        ? "Promo channel hidden. Reading WalaTV again…" : "It was already hidden.")
+                        : answer.optString("error", "The TV didn't take it."));
+                status = null;
+                refresh();
+            }
+
+            @Override public void failed(String message) {
+                busy = false;
+                if (!Talk.isShown(WalaActivity.this)) return;
+                note(message);
+                Note.stay(WalaActivity.this, message);
             }
         });
     }

@@ -13,6 +13,8 @@ final class Const {
     static final String TMP = "/data/local/tmp/";
     static final String SETTINGS_FILE = TMP + "freemytv-settings.json";
     static final String WALATV_IN = TMP + "walatv-activation.xml";
+    /** The ad-free Key bundled with the app, so "Activate premium" works without a file picker. */
+    static final String WALATV_ASSET = "walatv-activation.xml";
     static final String PHOTO_IN = TMP + "freemytv-wallpaper";
 
     /** The logcat tag the TV's answers arrive on, and the file it also writes them to. */

@@ -122,7 +122,7 @@ public class DownloadActivity extends Screen {
         }
     }
 
-    /** Downloads it (bar filling as it comes), then asks Android to install it. */
+    /** Downloads it (bar filling as it comes), then installs it where the person asked: on the TV for WalaTV. */
     private void start() {
         working = true;
         go.setEnabled(false);
@@ -179,6 +179,51 @@ public class DownloadActivity extends Screen {
     }
 
     private void install(File apk) {
+        if (WALATV.equals(what)) {
+            Store store = new Store(this);
+            if (store.host().isEmpty()) {
+                line.setText("Downloaded to this phone");
+                detail.setText("Find the TV first to install it there, or install it on this phone below.");
+                bar.setPercent(100);
+                go.setText("Find my TV");
+                go.setEnabled(true);
+                go.setOnClickListener(v -> open(ConnectActivity.class));
+                return;
+            }
+            installOnTv(apk);
+            return;
+        }
+        installOnPhone(apk);
+    }
+
+    /** WalaTV: sends the downloaded APK to the TV and installs it over ADB, with each step written on screen. */
+    private void installOnTv(File apk) {
+        line.setText("Installing WalaTV on the TV…");
+        detail.setText("Sending " + Updates.bytes(apk.length()) + " over the TV's network debugging.");
+        bar.setPercent(100);
+        Talk.onTv(this, tv -> Updates.installOnTv(tv.connection(), apk), new Talk.Then<String>() {
+            @Override public void ok(String answer) {
+                if (!Talk.isShown(DownloadActivity.this)) return;
+                line.setText("WalaTV is on the TV");
+                detail.setText("Installed. Open WalaTV on the TV, or come back to set its Key and hide the promo channel.");
+                go.setText("Back to WalaTV settings");
+                go.setEnabled(true);
+                go.setOnClickListener(v -> open(WalaActivity.class));
+            }
+
+            @Override public void failed(String message) {
+                if (!Talk.isShown(DownloadActivity.this)) return;
+                line.setText("The TV didn't take it");
+                detail.setText(message + " The APK is still on this phone.");
+                go.setText("Install on this phone instead");
+                go.setEnabled(true);
+                go.setOnClickListener(v -> installOnPhone(apk));
+            }
+        });
+    }
+
+    /** The old way, kept for this app's own updates and as a fallback for WalaTV. */
+    private void installOnPhone(File apk) {
         line.setText("Ready: Android asks next");
         detail.setText("Press Install in Android's own window. " + Updates.bytes(apk.length()) + " saved on this phone.");
         bar.setPercent(100);

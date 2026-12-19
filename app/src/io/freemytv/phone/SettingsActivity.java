@@ -34,6 +34,7 @@ import java.util.Map;
 public class SettingsActivity extends Screen {
     private static final int PICK_WALLPAPER = 41;
     private static final int PICK_LOOK = 42;
+    private static final int PICK_GALLERY = 43;
 
     /** The choices of each word setting and how they read on the phone: the TV's values on the left. */
     private static final Map<String, String[]> CHOICES = new LinkedHashMap<>();
@@ -187,6 +188,7 @@ public class SettingsActivity extends Screen {
             remote();
             listMetrics();
             currency();
+            location();
             wallpaper();
             save();
         } finally {
@@ -418,10 +420,22 @@ public class SettingsActivity extends Screen {
 
     /** A picture for the TV's photos inbox: the wallpaper behind Free My TV's home screen, and the screensaver. */
     private void wallpaper() {
-        LinearLayout card = sectionCard("Wallpaper", "Pick a picture on this phone; the TV imports it into its photos, "
-                + "which the home screen and the screensaver use.");
-        Button pick = Ui.button(this, "Choose a picture…", false);
-        pick.setOnClickListener(v -> {
+        LinearLayout card = sectionCard("Wallpaper", "Pick a picture from your photos (or any image file); the TV "
+                + "imports it into its photos, which the home screen and the screensaver use.");
+        Button photos = Ui.button(this, "Choose from your photos…", true);
+        photos.setOnClickListener(v -> {
+            // The picture picker (the gallery), not the document/file manager: Android's own images gallery.
+            Intent i = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+            i.setType("image/*");
+            try {
+                startActivityForResult(i, PICK_GALLERY);
+            } catch (RuntimeException e) {
+                Note.show(this, "This phone has no picture picker. Use 'Choose any image file' below.");
+            }
+        });
+        card.addView(photos);
+        Button file = Ui.button(this, "Choose any image file…", false);
+        file.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
             i.setType("image/*");
@@ -431,16 +445,115 @@ public class SettingsActivity extends Screen {
                 Note.show(this, "This phone has no file picker.");
             }
         });
-        card.addView(pick);
-        Button gallery = Ui.button(this, "Choose a look from the app…", true);
+        Ui.addWithTop(card, file, 8);
+        Button gallery = Ui.button(this, "Choose a look from the app…", false);
         gallery.setOnClickListener(v -> {
             Intent i = new Intent(this, LooksActivity.class);
             i.putExtra(LooksActivity.EXTRA_PICK, true);
             startActivityForResult(i, PICK_LOOK);
         });
-        Ui.addWithTop(card, gallery, 10);
-        card.addView(Ui.body(this, "The looks are drawn for a TV: 2560 × 1440, one per mood."));
+        Ui.addWithTop(card, gallery, 8);
+        Ui.addBody(card, Ui.body(this, "Any size works: the picture is centre-cropped to 16:9 and resized to "
+                + "2560 × 1440 on this phone before it goes to the TV. The bundled looks are already that size."));
         list.addView(card, Ui.cardLp(this));
+    }
+
+    /** The TV's weather place: search by city name, or type the three values the TV stores in its settings file. */
+    private void location() {
+        final String city = word("city", "");
+        final String lat = word("latitude", "");
+        final String lon = word("longitude", "");
+        LinearLayout card = sectionCard("Location & weather", "The place the TV's weather card reads. "
+                + "Search a city by name and its coordinates are filled in for you.");
+        card.addView(Ui.body(this, "On the TV now: " + (city.isEmpty() ? "no city set" : city
+                + (lat.isEmpty() || lon.isEmpty() ? "" : " · " + lat + ", " + lon))));
+
+        final EditText cityField = field(city);
+        cityField.setHint("City");
+        final EditText latField = field(lat);
+        latField.setHint("Latitude, e.g. 22.5726");
+        final EditText lonField = field(lon);
+        lonField.setHint("Longitude, e.g. 88.3639");
+        final EditText search = field("");
+        search.setHint("City name, e.g. Kolkata");
+        Ui.addWithTop(card, search, 12);
+        Button find = Ui.button(this, "Search for the city", false);
+        final LinearLayout results = Ui.column(this);
+        find.setOnClickListener(v -> {
+            final String name = search.getText().toString().trim();
+            if (name.isEmpty()) {
+                Note.show(this, "Type a city name first.");
+                return;
+            }
+            results.removeAllViews();
+            results.addView(Ui.body(this, "Searching…"));
+            Talk.off(new Talk.Then<java.util.List<String[]>>() {
+                @Override public void ok(java.util.List<String[]> found) {
+                    if (!Talk.isShown(SettingsActivity.this)) return;
+                    results.removeAllViews();
+                    if (found.isEmpty()) {
+                        results.addView(Ui.body(SettingsActivity.this, "No city with that name. Try a nearby one."));
+                        return;
+                    }
+                    for (final String[] one : found) {
+                        TextView row = Ui.text(SettingsActivity.this, one[0], 14, Ui.TEXT);
+                        row.setPadding(Ui.dp(SettingsActivity.this, 2), Ui.dp(SettingsActivity.this, 8),
+                                Ui.dp(SettingsActivity.this, 2), Ui.dp(SettingsActivity.this, 8));
+                        row.setOnClickListener(v2 -> {
+                            cityField.setText(one[1]);
+                            latField.setText(one[2]);
+                            lonField.setText(one[3]);
+                            put("city", one[1]);
+                            put("latitude", one[2]);
+                            put("longitude", one[3]);
+                            Note.show(SettingsActivity.this, one[0] + " chosen. Press 'Send the changes to the TV'.");
+                        });
+                        results.addView(row);
+                    }
+                }
+
+                @Override public void failed(String message) {
+                    if (!Talk.isShown(SettingsActivity.this)) return;
+                    results.removeAllViews();
+                    results.addView(Ui.body(SettingsActivity.this, message));
+                }
+            }, () -> Geo.find(name));
+        });
+        card.addView(find);
+        card.addView(results);
+
+        cityField.setOnFocusChangeListener((v, has) -> {
+            if (!has) put("city", cityField.getText().toString().trim());
+        });
+        latField.setOnFocusChangeListener((v, has) -> {
+            if (!has) put("latitude", lonNumber(latField.getText().toString().trim(), "latitude"));
+        });
+        lonField.setOnFocusChangeListener((v, has) -> {
+            if (!has) put("longitude", lonNumber(lonField.getText().toString().trim(), "longitude"));
+        });
+        Ui.addWithTop(card, Ui.text(this, "City", 13, Ui.DIM), 10);
+        card.addView(cityField);
+        LinearLayout pair = Ui.row(this);
+        latField.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        lonField.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        pair.addView(latField);
+        pair.addView(lonField);
+        card.addView(pair);
+        Ui.addBody(card, Ui.body(this, "The city is kept with its coordinates or not at all; the TV checks both before "
+                + "it stores them, exactly as it does for its own settings screen."));
+        list.addView(card, Ui.cardLp(this));
+    }
+
+    /** A typed coordinate as the TV stores it, or "" when it isn't a number the TV would accept. */
+    private String lonNumber(String text, String what) {
+        try {
+            double v = Double.parseDouble(text);
+            if (what.equals("latitude") && Math.abs(v) > 90) return "";
+            if (what.equals("longitude") && Math.abs(v) > 180) return "";
+            return Geo.coord(v);
+        } catch (NumberFormatException e) {
+            return "";
+        }
     }
 
     /** Sends the changes so far to the TV; the TV keeps only what its rules like. */
@@ -492,17 +605,17 @@ public class SettingsActivity extends Screen {
             if (file != null && !file.isEmpty()) sendLook(file);
             return;
         }
-        if (req != PICK_WALLPAPER || data.getData() == null) return;
+        if ((req != PICK_WALLPAPER && req != PICK_GALLERY) || data.getData() == null) return;
         Uri uri = data.getData();
         Talk.off(new Talk.Then<byte[]>() {
             @Override public void ok(byte[] bytes) {
-                sendWallpaper(bytes, Files.name(SettingsActivity.this, uri));
+                sendWallpaper(bytes, "phone-wallpaper.jpg");
             }
 
             @Override public void failed(String message) {
                 Note.show(SettingsActivity.this, message);
             }
-        }, () -> Files.read(SettingsActivity.this, uri, 20 << 20));
+        }, () -> Crop.wallpaper(SettingsActivity.this, uri));
     }
 
     /** A picture from the app's own gallery (a look): it is already on the phone, so it goes as it is. */
