@@ -3,14 +3,16 @@
      Home Settings, updates it from GitHub, and shows WalaTV's Key status. No permissions beyond the internet. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.freemytv.phone"
-    android:versionCode="2"
-    android:versionName="1.1">
+    android:versionCode="3"
+    android:versionName="1.2">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Installing a build that came from GitHub's release. Android asks first, every time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- The TV is found by its address on the Wi-Fi; no location permission is needed for that on Android 26+. -->
 
@@ -34,5 +36,6 @@
         <activity android:name=".TvActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".WalaActivity" android:exported="false" />
+        <activity android:name=".DownloadActivity" android:exported="false" />
     </application>
 </manifest>

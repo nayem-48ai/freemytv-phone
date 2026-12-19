@@ -70,6 +70,18 @@ public class MainActivity extends Screen {
         action(list, "WalaTV", "Whether its Key is active, and the ad-free setup", known, WalaActivity.class);
         body.addView(list, Ui.cardLp(this));
 
+        LinearLayout about = Ui.card(this);
+        LinearLayout aboutLine = Ui.row(this);
+        aboutLine.addView(Ui.text(this, "Free My TV Phone " + versionName(), 15, Ui.TEXT),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.Button update = Ui.button(this, "Update", false);
+        update.setOnClickListener(v -> open(DownloadActivity.class, DownloadActivity.WHAT, DownloadActivity.PHONE));
+        aboutLine.addView(update);
+        about.addView(aboutLine);
+        Ui.addBody(about, Ui.body(this, "Every build is made by GitHub Actions and downloaded from the release; "
+                + "this phone only installs it."));
+        body.addView(about, Ui.cardLp(this));
+
         if (known) {
             tvLine.setText(store.device().isEmpty() ? store.host() + ":" + store.port() : store.device());
             paintStatus(store.mode(), store);
@@ -78,6 +90,15 @@ public class MainActivity extends Screen {
             tvLine.setText("No TV yet");
             tvNote.setText("Turn on network debugging in the TV's settings, then find it here.");
             tvMode.setText("—");
+        }
+    }
+
+    /** This build's name, from the package manager (never typed in here). */
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "";
         }
     }
 

@@ -4,7 +4,6 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.io.File;
@@ -17,7 +16,7 @@ public class TvActivity extends Screen {
     private LinearLayout card;
     private TextView line, detail;
     private Button install;
-    private ProgressBar bar;
+    private Progress bar;
     private int installed;
     private Updates.Release latest;
     private boolean checking;
@@ -41,10 +40,11 @@ public class TvActivity extends Screen {
         card.addView(head);
         detail = Ui.body(this, "");
         Ui.addBody(card, detail);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
+        bar = new Progress(this);
         bar.setVisibility(android.view.View.GONE);
-        Ui.addWithTop(card, bar, 12);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 8));
+        barLp.topMargin = Ui.dp(this, 14);
+        card.addView(bar, barLp);
         install = Ui.button(this, "Install Free My TV", true);
         install.setOnClickListener(v -> install());
         Ui.addWithTop(card, install, 14);
@@ -120,9 +120,9 @@ public class TvActivity extends Screen {
         }
         install.setEnabled(false);
         bar.setVisibility(android.view.View.VISIBLE);
-        bar.setProgress(0);
+        bar.setPercent(0);
         line.setText("Downloading " + latest.version + "…");
-        detail.setText("From GitHub's release, over Wi-Fi.");
+        detail.setText("From GitHub's release, over Wi-Fi. Nothing is built on this phone.");
         Talk.off(new Talk.Then<File>() {
             @Override public void ok(File apk) {
                 if (!Talk.isShown(TvActivity.this)) return;
@@ -136,14 +136,21 @@ public class TvActivity extends Screen {
                 bar.setVisibility(android.view.View.GONE);
                 install.setEnabled(true);
             }
-        }, () -> Updates.download(this, latest, (done, total) -> Talk.ui(() -> {
-            if (Talk.isShown(TvActivity.this) && total > 0) bar.setProgress((int) (100 * done / total));
-        })));
+        }, () -> Updates.download(this, latest, (done, total) -> {
+            int percent = total > 0 ? (int) (100 * done / Math.max(1, total)) : -1;
+            String both = total > 0 ? Updates.bytes(done) + " of " + Updates.bytes(total) : Updates.bytes(done) + "…";
+            Talk.ui(() -> {
+                if (!Talk.isShown(TvActivity.this)) return;
+                bar.setPercent(percent);
+                detail.setText("From GitHub's release, over Wi-Fi · " + both);
+            });
+        }));
     }
 
     private void send(File apk) {
         line.setText("Installing on the TV…");
-        detail.setText("The TV may ask about installing from this phone; this takes a few seconds.");
+        detail.setText("Sending " + Updates.bytes(apk.length()) + " to the TV; the TV may ask about installing from this phone.");
+        bar.setPercent(100);   // the download's done; the bar holds at its end while the TV takes it
         Talk.onTv(this, tv -> Updates.installOnTv(tv.connection(), apk), new Talk.Then<String>() {
             @Override public void ok(String ignored) {
                 if (!Talk.isShown(TvActivity.this)) return;

@@ -106,6 +106,18 @@ public class WalaActivity extends Screen {
         });
         Ui.addWithTop(card, rescan, 14);
 
+        boolean installed = status != null && status.optBoolean("installed", false);
+        if (!installed) {
+            // It isn't on the TV: the file comes from walatv.top's own page, downloaded here and sent over, so this
+            // app carries no copy of WalaTV and nothing here needs updating when WalaTV does.
+            Button get = Ui.button(this, "Get WalaTV on this phone", false);
+            get.setOnClickListener(v -> open(DownloadActivity.class, DownloadActivity.WHAT, DownloadActivity.WALATV));
+            Ui.addWithTop(card, get, 8);
+            Ui.addBody(card, Ui.body(this, "Then send it to the TV from the Remote Buttons screen, or install it "
+                    + "straight on the TV."));
+            return;
+        }
+
         Button activate = Ui.button(this, "Choose an activation file…", false);
         activate.setOnClickListener(v -> pick());
         Ui.addWithTop(card, activate, 8);

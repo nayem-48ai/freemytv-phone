@@ -72,5 +72,10 @@ abstract class Screen extends Activity {
         startActivity(new Intent(this, target));
     }
 
+    /** The same, with one word for the screen to read (which app a download is for). */
+    void open(Class<?> target, String key, String value) {
+        startActivity(new Intent(this, target).putExtra(key, value));
+    }
+
     static final int R_ID_STATUS = 0x7f000001;
 }
