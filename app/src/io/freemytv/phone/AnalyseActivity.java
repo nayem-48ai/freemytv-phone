@@ -1,7 +1,6 @@
 package io.freemytv.phone;
 
 import android.os.Bundle;
-import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -10,13 +9,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * The analysis and clean-up flow: show the TV, list what Free My TV would turn off, then clean or put the original home
- * back. Clean runs Free My TV's own switch on the TV, so the safety rules (Wi-Fi owners, the setup app, the watchdog,
- * the way back) are the TV app's, not a second copy here.
+ * The analysis and the switch: what the TV is, what Free My TV would turn off, and the one button that cleans or undoes.
+ * Clean runs Free My TV's own switch on the TV, so the safety rules stay the TV app's, not a second copy here.
  */
 public class AnalyseActivity extends Screen {
     private JSONObject status;
     private boolean working;
+    private TextView state;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -28,30 +27,29 @@ public class AnalyseActivity extends Screen {
     }
 
     @Override void refresh() {
+        if (working) return;
         body.removeAllViews();
-
-        LinearLayout hero = addHero(Ui.HERO[0]);
-        hero.addView(Ui.overline(this, "Analyse"));
-        TextView title = Ui.display(this, status == null ? "Reading…" : stateWord(status));
-        hero.addView(title);
-        TextView line = Ui.text(this, status == null ? "Asking the TV what it has."
-                : (Talk.deviceLine(status).isEmpty() ? "This TV" : Talk.deviceLine(status)), 13.5f, Ui.DIM);
-        hero.addView(line);
+        header("Your TV", status == null ? "Checking…"
+                : ("free".equals(status.optString("mode")) ? "Free My TV" : "Original Home"),
+                status == null ? null : ("free".equals(status.optString("mode")) ? "ON" : "OFF"),
+                0xff40cf8a, FixUi.tint(0xff40cf8a, 0.15f));
+        lede(status == null ? "Asking the TV what it has." : deviceLine());
+        state = noteSlot();
 
         if (status == null) {
-            LinearLayout card = progressCard("Taking stock of the TV's apps, one by one…");
-            body.addView(card, Ui.cardLp(this));
+            LinearLayout card = FixUi.card(this);
+            card.addView(FixUi.body(this, "Taking stock of the TV's apps, one by one…"));
+            body.addView(card, FixUi.full(this, 12));
             analyse();
             return;
         }
         paint();
     }
 
-    private static String stateWord(JSONObject s) {
-        String mode = s.optString("mode", "");
-        if ("free".equals(mode)) return "Free My TV";
-        if ("original".equals(mode)) return "Original home";
-        return "No switch yet";
+    private String deviceLine() {
+        String line = Talk.deviceLine(status);
+        Store store = new Store(this);
+        return line.isEmpty() ? store.host() + ":" + store.port() : line;
     }
 
     private void analyse() {
@@ -59,70 +57,70 @@ public class AnalyseActivity extends Screen {
             @Override public void ok(JSONObject s) {
                 if (!Talk.isShown(AnalyseActivity.this)) return;
                 status = s;
-                new Store(AnalyseActivity.this).setMode(s.optString("mode", ""));
-                new Store(AnalyseActivity.this).setDevice(Talk.deviceLine(s));
-                body.removeAllViews();
+                Store store = new Store(AnalyseActivity.this);
+                store.setMode(s.optString("mode", ""));
+                String device = Talk.deviceLine(s);
+                if (!device.isEmpty()) store.setDevice(device);
                 refresh();
             }
 
             @Override public void failed(String message) {
                 if (!Talk.isShown(AnalyseActivity.this)) return;
                 body.removeAllViews();
-                LinearLayout hero = addHero(Ui.HERO[3]);
-                hero.addView(Ui.overline(AnalyseActivity.this, "Analyse"));
-                hero.addView(Ui.display(AnalyseActivity.this, "No answer"));
-                hero.addView(Ui.text(AnalyseActivity.this, "The TV didn't answer.", 13.5f, Ui.DIM));
-                LinearLayout card = Ui.card(AnalyseActivity.this);
-                card.addView(Ui.body(AnalyseActivity.this, message));
-                Button again = Ui.button(AnalyseActivity.this, "Try again", true);
-                again.setOnClickListener(v -> refresh());
-                Ui.addWithTop(card, again, 14);
-                body.addView(card, Ui.cardLp(AnalyseActivity.this));
-                Button find = Ui.ghost(AnalyseActivity.this, "Find the TV again");
+                header("Your TV", "No answer");
+                lede("The TV didn't answer just now.");
+                LinearLayout card = FixUi.card(AnalyseActivity.this);
+                card.addView(FixUi.body(AnalyseActivity.this, message));
+                Button again = FixUi.primary(AnalyseActivity.this, "Try again");
+                again.setOnClickListener(v -> {
+                    status = null;
+                    refresh();
+                });
+                FixUi.addWithTop(card, again, 14);
+                body.addView(card, FixUi.full(AnalyseActivity.this, 12));
+                Button find = FixUi.quiet(AnalyseActivity.this, "Find the TV again");
                 find.setOnClickListener(v -> open(ConnectActivity.class));
-                body.addView(find, Ui.cardLp(AnalyseActivity.this));
+                body.addView(find, FixUi.full(AnalyseActivity.this, 12));
             }
         });
     }
 
     private void paint() {
-        boolean adb = status.optBoolean("adb", false);
+        boolean adb = status.optBoolean("adb", true);
         String mode = status.optString("mode", "");
         boolean free = "free".equals(mode);
 
-        // Where the TV stands: three short facts, each with its own dot, so the state reads at a glance.
-        LinearLayout facts = Ui.list(this);
-        facts.addView(fact("\u2714", adb ? Ui.ACCENT : Ui.DANGER,
-                adb ? "The TV answers" : "The TV's ADB isn't reachable",
-                adb ? "Its remote endpoint is there." : status.optString("adbError", "unknown reason")));
-        Ui.insetDivider(this, facts);
-        facts.addView(fact("\u25c9", free ? Ui.ACCENT : Ui.DIM,
-                free ? "Free My TV is on" : "The TV's own home",
-                free ? "Home opens the new screen." : "Free My TV is not the Home screen now."));
-        Ui.insetDivider(this, facts);
-        int disabled = status.optJSONArray("disabled") == null ? 0 : status.optJSONArray("disabled").length();
-        facts.addView(fact("\u25a3", disabled > 0 ? Ui.WARN : Ui.DIM, disabled + " app" + (disabled == 1 ? "" : "s") + " off",
-                "What the last clean-up switched off."));
-        body.addView(facts, Ui.cardLp(this));
-
-        if (status.optBoolean("busy", false) || !status.optString("busy", "").isEmpty()) {
-            LinearLayout busy = Ui.card(this);
-            busy.addView(Ui.text(this, "The TV is switching right now", 15, Ui.WARN));
-            Ui.addBody(busy, Ui.body(this, "It asked for \"" + status.optString("busy") + "\". Give it a moment."));
-            body.addView(busy, Ui.cardLp(this));
-        }
+        section("What we found");
+        LinearLayout facts = FixUi.sheet(this);
+        facts.addView(FixUi.row(this, adb ? "\u2714" : "!", adb ? 0xff40cf8a : 0xffe5695b,
+                adb ? "The TV answers" : "The TV's endpoint isn't answering",
+                adb ? "Free My TV's remote endpoint is running." : status.optString("adbError", "Run Free My TV on the TV once."),
+                null));
+        FixUi.divider(this, facts);
+        facts.addView(FixUi.row(this, free ? "\u25c9" : "\u25cb", free ? 0xff40cf8a : 0xff94a4ae,
+                free ? "Free My TV is on" : "The TV's own Home",
+                free ? "Home opens the new screen." : "Free My TV is not the Home screen right now.", null));
+        FixUi.divider(this, facts);
+        JSONArray disabled = status.optJSONArray("disabled");
+        int off = disabled == null ? 0 : disabled.length();
+        facts.addView(FixUi.row(this, "\u25a3", off > 0 ? 0xffe5b054 : 0xff94a4ae,
+                off + (off == 1 ? " app is off" : " apps are off"),
+                "What the last clean-up switched off.", null));
+        body.addView(facts, FixUi.full(this, 12));
 
         JSONArray plan = status.optJSONArray("plan");
         int total = status.optInt("planTotal", plan == null ? 0 : plan.length());
-        Ui.add(body, Ui.section(this, total == 0 ? "Nothing to turn off" : "The plan: " + total + " to turn off"));
-        LinearLayout list = Ui.list(this);
+        section(total == 0 ? "The plan" : "The plan: " + total + (total == 1 ? " app" : " apps"));
+
+        LinearLayout list = FixUi.sheet(this);
         JSONObject labels = status.optJSONObject("names");
         if (plan == null || plan.length() == 0) {
-            LinearLayout empty = Ui.column(this);
-            empty.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
-            empty.addView(Ui.text(this, free ? "The TV is as clean as it gets" : "Nothing needs turning off", 15.5f, Ui.TEXT));
-            empty.addView(Ui.body(this, "This TV has nothing Free My TV needs to turn off: either it is already clean, or it "
-                    + "doesn't have the apps the clean-up knows about. Nothing was changed."));
+            LinearLayout empty = FixUi.col(this);
+            int p = FixUi.dp(this, 18);
+            empty.setPadding(p, p, p, p);
+            empty.addView(FixUi.strong(this, "Nothing to turn off", 17, 0xffeef5f1));
+            empty.addView(FixUi.hint(this, "This TV has nothing Free My TV needs to switch off: either it is already "
+                    + "clean, or it doesn't have the apps the clean-up knows about. Nothing was changed."));
             list.addView(empty);
         } else {
             for (int i = 0; i < plan.length(); i++) {
@@ -131,83 +129,66 @@ public class AnalyseActivity extends Screen {
                 String pkg = one.optString("pkg");
                 String label = labels == null ? "" : labels.optString(pkg, "");
                 boolean on = one.optBoolean("on", true);
-                list.addView(fact(on ? "\u25a3" : "\u2714", on ? Ui.WARN : Ui.DIM,
-                        label.isEmpty() ? pkg : label, on ? "On now; it would be turned off." : "Already off.",
-                        label.isEmpty() ? null : pkg));
-                if (i < plan.length() - 1) Ui.insetDivider(this, list);
+                list.addView(FixUi.row(this, on ? "\u25a3" : "\u2714", on ? 0xffe5b054 : 0xff94a4ae,
+                        label.isEmpty() ? pkg : label,
+                        on ? (pkg.isEmpty() ? "On now; it would be turned off." : "On now; it would be turned off.")
+                                : "Already off.",
+                        null));
+                if (i < plan.length() - 1) FixUi.divider(this, list);
             }
         }
-        body.addView(list, Ui.cardLp(this));
+        body.addView(list, FixUi.full(this, 12));
 
         JSONArray owners = status.optJSONArray("wifiOwners");
         if (owners != null && owners.length() > 0) {
-            LinearLayout keep = Ui.card(this);
-            keep.addView(Ui.text(this, "Kept on purpose", 15, Ui.TEXT));
-            keep.addView(Ui.body(this, "These apps own the TV's Wi-Fi (or are its setup app): turning them off could break "
-                    + "Wi-Fi or setup, so Free My TV leaves them alone."));
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < owners.length(); i++) sb.append(sb.length() == 0 ? "" : ", ").append(owners.optString(i));
-            Ui.addBody(keep, Ui.text(this, sb.toString(), 12.5f, Ui.FAINT));
-            body.addView(keep, Ui.cardLp(this));
+            LinearLayout keep = FixUi.card(this);
+            keep.addView(FixUi.strong(this, "Kept on purpose", 16, 0xffeef5f1));
+            keep.addView(FixUi.hint(this, "These own the TV's Wi-Fi or set it up, so Free My TV leaves them alone.\n" + sb));
+            body.addView(keep, FixUi.full(this, 12));
         }
 
-        android.widget.Button action = Ui.button(this, free ? "Undo: put the TV's home back" : "Clean my TV", true);
-        action.setEnabled(adb && !working);
+        Button action = FixUi.primary(this, free ? "Undo: put the TV's Home back" : "Clean my TV");
+        action.setEnabled(adb);
         action.setOnClickListener(v -> switchTo(free ? "original" : "free"));
-        body.addView(action, Ui.cardLp(this));
+        body.addView(action, FixUi.full(this, 10));
 
-        LinearLayout feet = Ui.row(this);
-        Button again = Ui.ghost(this, "Check again");
-        again.setEnabled(!working);
+        if (free) {
+            TextView t = FixUi.hint(this, "Undo restores the apps the last clean-up turned off and gives the TV back its "
+                    + "own Home. Nothing else on the TV changes.");
+            t.setPadding(0, 0, 0, FixUi.dp(this, 8));
+            body.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        LinearLayout feet = FixUi.row(this);
+        Button again = FixUi.quiet(this, "Check again");
         again.setOnClickListener(v -> {
             status = null;
             refresh();
         });
         feet.addView(again, new LinearLayout.LayoutParams(0, -2, 1));
-        Button find = Ui.ghost(this, "Find the TV");
+        Button find = FixUi.quiet(this, "Find the TV");
         find.setOnClickListener(v -> open(ConnectActivity.class));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        lp.leftMargin = Ui.dp(this, 10);
+        lp.leftMargin = FixUi.dp(this, 10);
         feet.addView(find, lp);
-        body.addView(feet);
-    }
-
-    /** One line in a list: a colored mark, a name and a quiet line under it. */
-    private LinearLayout fact(String glyph, int color, String title, String hint) {
-        return fact(glyph, color, title, hint, null);
-    }
-
-    private LinearLayout fact(String glyph, int color, String title, String hint, String packageName) {
-        LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 13), Ui.dp(this, 16), Ui.dp(this, 13));
-        row.addView(Ui.icon(this, glyph, color));
-        LinearLayout words = Ui.column(this);
-        TextView name = Ui.text(this, title, 15, Ui.TEXT);
-        name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        words.addView(name);
-        if (packageName != null) {
-            TextView pkg = Ui.text(this, packageName, 11.5f, Ui.FAINT);
-            words.addView(pkg);
-        }
-        words.addView(Ui.text(this, hint, 12.5f, Ui.DIM));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        lp.leftMargin = Ui.dp(this, 14);
-        row.addView(words, lp);
-        return row;
+        FixUi.addWithTop(body, feet, 12);
     }
 
     private void switchTo(String mode) {
         working = true;
-        Note.stay(this, mode.equals("free") ? "Asking the TV to switch…" : "Asking the TV to put its home back…");
+        note(mode.equals("free") ? "Asking the TV to switch…" : "Asking the TV to put its Home back…");
         Talk.onTv(this, tv -> mode.equals("free") ? tv.clean() : tv.restore(), new Talk.Then<JSONObject>() {
             @Override public void ok(JSONObject answer) {
-                if (!Talk.isShown(AnalyseActivity.this)) return;
                 working = false;
+                if (!Talk.isShown(AnalyseActivity.this)) return;
+                boolean free = "free".equals(mode);
                 if (answer.optBoolean("already", false)) {
-                    Note.bar(AnalyseActivity.this, "The TV is already there: nothing changed.");
+                    Note.bar(AnalyseActivity.this, "The TV was already there: nothing changed.");
                 } else {
-                    Note.bar(AnalyseActivity.this, "The TV is switching now. Hold on a few seconds…");
+                    Note.bar(AnalyseActivity.this, free ? "The TV is switching to Free My TV. A few seconds…"
+                            : "The TV is putting its Home back. A few seconds…");
                 }
                 new Store(AnalyseActivity.this).setMode(mode);
                 status = null;
@@ -215,8 +196,9 @@ public class AnalyseActivity extends Screen {
             }
 
             @Override public void failed(String message) {
-                if (!Talk.isShown(AnalyseActivity.this)) return;
                 working = false;
+                if (!Talk.isShown(AnalyseActivity.this)) return;
+                note(message);
                 Note.stay(AnalyseActivity.this, message);
             }
         });

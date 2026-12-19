@@ -89,13 +89,13 @@ final class Ui {
     }
 
     static LinearLayout column(Context c) {
-        LinearLayout l = new LinearLayout(c);
+        LinearLayout l = new Host(c);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
     }
 
     static LinearLayout row(Context c) {
-        LinearLayout l = new LinearLayout(c);
+        LinearLayout l = new Host(c);
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
         return l;

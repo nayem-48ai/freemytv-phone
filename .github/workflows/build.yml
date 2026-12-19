@@ -68,4 +68,8 @@ jobs:
 
             It connects to the TV over its network debugging and drives Free My TV there (analyse, clean, restore,
             Home Settings, WalaTV, and Free My TV's own updates).
+
+            1.4 (5) fixes the start-up crash: the screen is installed once, and every container takes a view back
+            before taking it in, so rebuilding a page can no longer throw. Home, Analyse and Free My TV on the TV are
+            rebuilt as one headline and one next action each; 32 wallpapers are still bundled.
           fail_on_unmatched_files: true
