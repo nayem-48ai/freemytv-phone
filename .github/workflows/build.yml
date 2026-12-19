@@ -1,0 +1,71 @@
+# Builds Free My TV Phone and publishes the APK as a GitHub Release, so the phone only downloads and taps it:
+# nothing is built on the phone. Needs the app's signing key (base64) and password as repository secrets:
+# KEYSTORE_B64 and KEYSTORE_PASS. The same key keeps updates installing over the app already on the phone.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: FreeMyTVPhone.apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK (build-tools 34, android-34)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$RUNNER_TEMP/sdk" \
+            "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          echo "ANDROID_HOME=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "KEYSTORE_B64 secret is missing: the APK would not install over the app already on the phone." >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/freemytv-phone.keystore"
+          echo "FREEMYTV_PHONE_KEYSTORE=$RUNNER_TEMP/freemytv-phone.keystore" >> "$GITHUB_ENV"
+          echo "FREEMYTV_PHONE_KEYSTORE_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: bash build.sh
+
+      - name: Version
+        id: v
+        run: |
+          code=$(grep -o 'android:versionCode="[0-9]*"' app/AndroidManifest.xml | grep -o '[0-9]*')
+          name=$(grep -o 'android:versionName="[^"]*"' app/AndroidManifest.xml | cut -d'"' -f2)
+          echo "tag=v$name-$code" >> "$GITHUB_OUTPUT"
+          echo "name=Free My TV Phone $name ($code)" >> "$GITHUB_OUTPUT"
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          name: ${{ steps.v.outputs.name }}
+          files: FreeMyTVPhone.apk
+          body: |
+            The phone app, signed with the project key: updates install over the version already on the phone.
+
+            It connects to the TV over its network debugging and drives Free My TV there (analyse, clean, restore,
+            Home Settings, WalaTV, and Free My TV's own updates).
+          fail_on_unmatched_files: true

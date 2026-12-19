@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Free My TV Phone: connects to the TV over its network debugging, cleans with Free My TV's own switch, edits its
+     Home Settings, updates it from GitHub, and shows WalaTV's Key status. No permissions beyond the internet. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.freemytv.phone"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!-- The TV is found by its address on the Wi-Fi; no location permission is needed for that on Android 26+. -->
+
+    <application
+        android:label="Free My TV Phone"
+        android:icon="@drawable/ic_launcher"
+        android:allowBackup="true"
+        android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/AppTheme">
+
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="unspecified">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".ConnectActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".AnalyseActivity" android:exported="false" />
+        <activity android:name=".TvActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".WalaActivity" android:exported="false" />
+    </application>
+</manifest>

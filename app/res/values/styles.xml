@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- One theme: dark, no ActionBar (every screen draws its own header), the window the app's own color. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0e1114</item>
+        <item name="android:colorPrimary">#4cc38a</item>
+        <item name="android:colorAccent">#4cc38a</item>
+        <item name="android:statusBarColor">#0e1114</item>
+        <item name="android:navigationBarColor">#0e1114</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:textColorPrimary">#edf2f0</item>
+        <item name="android:textColorSecondary">#93a1a8</item>
+    </style>
+</resources>
