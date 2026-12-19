@@ -89,4 +89,8 @@ jobs:
             need you to try again. Install now runs Free My TV 3.1 on the TV, where one "Activate premium" tap also hides
             the promo channel. The Settings screen's headline and the bottom bar labels are single clean lines instead of
             wrapping on a narrow phone. Use Free My TV 3.2 on the TV for the launcher fix.
+
+            1.9 (10): a TV with no Free My TV installed at all is handled from the phone. The first TV operation now
+            downloads the TV app from its GitHub release and installs it over ADB, with progress on the phone screen,
+            then runs the requested op. A TV with an older build missing the remote endpoint is refreshed the same way.
           fail_on_unmatched_files: true
