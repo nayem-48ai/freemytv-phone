@@ -323,12 +323,24 @@ final class Updates {
     /** Installs a downloaded APK on the TV, over the old one (`-r`), and answers the TV's own words. */
     static String installOnTv(Adb.Connection adb, File apk) throws IOException {
         byte[] data = read(apk);
-        adb.push(data, APK_PATH);
-        String out = adb.shell("pm install -r " + APK_PATH);
-        adb.shell("rm -f " + APK_PATH);
-        String trimmed = out.trim();
-        if (trimmed.toLowerCase(Locale.US).contains("success")) return "Success";
-        throw new IOException(trimmed.isEmpty() ? "the TV didn't answer the install" : trimmed);
+        // A network install can be interrupted once while adbd restarts (root) or the TV drops a socket. A fresh path
+        // and a fresh connection each time makes the first attempt count instead of leaving a half-written file behind.
+        IOException last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            String path = Const.TMP + "freemytv-install-" + attempt + ".apk";
+            try {
+                adb.push(data, path);
+                String out = adb.shell("pm install -r " + path);
+                String trimmed = out == null ? "" : out.trim();
+                try { adb.shell("rm -f " + path); } catch (IOException ignored) {}
+                if (trimmed.toLowerCase(Locale.US).contains("success")) return "Success";
+                last = new IOException(trimmed.isEmpty() ? "the TV didn't answer the install" : trimmed);
+            } catch (IOException e) {
+                last = e;
+                try { adb.shell("rm -f " + path); } catch (IOException ignored) {}
+            }
+        }
+        throw last;
     }
 
     /** Free My TV on the TV: its version code, or 0 when it isn't installed. */

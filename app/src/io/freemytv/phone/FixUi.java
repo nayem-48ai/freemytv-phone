@@ -94,6 +94,8 @@ final class FixUi {
         t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         t.setLetterSpacing(-0.025f);
         t.setLineSpacing(dp(c, 2), 1f);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         return t;
     }
 

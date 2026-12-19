@@ -84,4 +84,8 @@ jobs:
             WalaTV installs on the TV and reuses a finished download instead of asking again; Top Buttons can be removed;
             city search falls back to OpenStreetMap so villages such as Bhabaniganj are found; the launcher name is now
             simply "Free My TV".
+
+            1.7 (8): WalaTV installs retry up to three times with a fresh file each time, so a dropped adb socket doesn't
+            need you to try again. Install now runs Free My TV 3.1 on the TV, where one "Activate premium" tap also hides
+            the promo channel. The Settings screen's headline is a single clean line instead of wrapped text.
           fail_on_unmatched_files: true

@@ -102,19 +102,15 @@ public class SettingsActivity extends Screen {
 
     @Override void refresh() {
         body.removeAllViews();
-        LinearLayout hero = addHero(Ui.HERO[1]);
-        hero.addView(Ui.overline(this, "Home Settings"));
-        hero.addView(Ui.display(this, "Free My TV"));
-        hero.addView(Ui.text(this, heroLine(), 13.5f, Ui.DIM));
+        // One clean headline (never a wrapped word), one short line under it. Longer explanations live in their cards.
+        header("Home Settings", "Free My TV", keys == null ? "READING" : "ON THE TV",
+                keys == null ? 0xff94a4ae : 0xff06210f,
+                FixUi.tint(keys == null ? 0xff94a4ae : 0xff40cf8a, 0.16f));
+        lede("Changes go to the TV straight away and pass the TV's own checks.");
         list = Ui.column(this);
-        body.addView(list);
+        body.addView(list, new LinearLayout.LayoutParams(-1, -2));
         if (keys == null) load();
         else paint();
-    }
-
-    private String heroLine() {
-        if (keys == null) return "Reading the TV's own settings…";
-        return "Every change goes to the TV straight away and passes the same checks the TV uses for its own file.";
     }
 
     private void load() {
