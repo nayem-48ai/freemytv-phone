@@ -45,9 +45,19 @@ final class Tv {
 
     /** Sends a backup file back; the TV's BackupRules check every value before it is kept. */
     JSONObject settingsPut(byte[] file) throws IOException, JSONException {
-        adb.push(file, Const.SETTINGS_FILE);
-        adb.shell("chmod 644 " + Const.SETTINGS_FILE);
-        return call("settings-put", Const.SETTINGS_FILE);
+        IOException last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                adb.push(file, Const.SETTINGS_FILE);
+                adb.shell("chmod 644 " + Const.SETTINGS_FILE);
+                JSONObject answer = call("settings-put", Const.SETTINGS_FILE);
+                if (answer.optBoolean("ok", false)) return answer;
+                last = new IOException(answer.optString("error", "the TV didn't take the settings file"));
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        throw last == null ? new IOException("the settings file couldn't be sent") : last;
     }
 
     /** The live connection, for the calls that push a file and run one command (the install). */
@@ -84,9 +94,19 @@ final class Tv {
     /** Hands the TV a picture for the photos inbox (the wallpaper behind Free My TV's home screen). */
     JSONObject photoPut(byte[] image, String name) throws IOException, JSONException {
         String path = Const.PHOTO_IN + (name.isEmpty() ? ".jpg" : "-" + name);
-        adb.push(image, path);
-        adb.shell("chmod 644 " + path);
-        return call("photo-put", path);
+        IOException last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                adb.push(image, path);
+                adb.shell("chmod 644 " + path);
+                JSONObject answer = call("photo-put", path);
+                if (answer.optBoolean("ok", false)) return answer;
+                last = new IOException(answer.optString("error", "the TV didn't take the picture"));
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        throw last == null ? new IOException("the picture couldn't be sent") : last;
     }
 
     /** One request: markers around logcat, then the op, then the answer out of the markers. */

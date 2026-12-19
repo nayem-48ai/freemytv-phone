@@ -97,5 +97,8 @@ jobs:
             2.0 (11): settings and wallpaper pushes retry up to three times instead of failing on the first dropped socket;
             the Shelf can be reordered, added to and removed one package per line; Top Buttons are one line per row too;
             starting values match the TV's own freemytv-settings.json (theme, clock, blur, folders, Android apps, icons).
-            Use Free My TV 3.3 on the TV for WalaTV to open on the last channel again.
+            Use Free My TV 3.4 on the TV for WalaTV to open on the last channel again.
+
+            2.1 (12): settings and wallpaper pushes really retry up to three times (2.0 shipped without the source
+            change). Verified with the app's own push code against the TV.
           fail_on_unmatched_files: true
