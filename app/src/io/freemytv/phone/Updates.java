@@ -57,8 +57,8 @@ final class Updates {
     }
 
     /** An asset of a GitHub release found by file name (e.g. "FreeMyTVPhone.apk"). */
-    static Asset asset(String api, String file) throws IOException, JSONException {
-        JSONObject json = new JSONObject(get(api));
+    static Asset asset(String api, String page, String downloads, String file) throws IOException, JSONException {
+        JSONObject json = release(api, page, downloads, file);
         JSONArray assets = json.optJSONArray("assets");
         for (int i = 0; assets != null && i < assets.length(); i++) {
             JSONObject a = assets.optJSONObject(i);
@@ -66,6 +66,84 @@ final class Updates {
             if (a.optString("name", "").equals(file)) return new Asset(a.optString("browser_download_url"), a.optLong("size"));
         }
         throw new IOException("The release doesn't hold " + file + " yet.");
+    }
+
+    /**
+     * The newest release, as the API describes it. GitHub's API allows only a few dozen questions an hour per address
+     * (and a phone behind a shared connection is often already over it), so when it says 403 or 429 the release page
+     * is read instead: it redirects to /releases/tag/v2.8-15, which names the tag, and the APK's size comes from a
+     * one-byte range request. Either way the phone learns the same three things.
+     */
+    private static JSONObject release(String api, String page, String downloads, String file) throws IOException {
+        try {
+            JSONObject json = new JSONObject(get(api));
+            if (json.optString("tag_name", "").isEmpty()) throw new IOException("the release has no tag");
+            return json;
+        } catch (IOException | JSONException e) {
+            // The API is out of requests (or unreachable): the page answers the same question without a limit.
+        }
+        String tag = tagOf(page);
+        String url = downloads + tag + "/" + file;
+        long size = sizeOf(url);
+        if (size <= 0) throw new IOException(file + " isn't in " + tag + " yet. Try again after its build finishes.");
+        try {
+            return new JSONObject().put("tag_name", tag).put("assets", new JSONArray()
+                    .put(new JSONObject().put("name", file).put("browser_download_url", url).put("size", size)));
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** The newest tag, from the release page's redirect ("/releases/tag/v2.8-15"); no API request is counted. */
+    private static String tagOf(String page) throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(page).openConnection();
+            conn.setConnectTimeout(15_000);
+            conn.setReadTimeout(20_000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("User-Agent", "FreeMyTVPhone");
+            int status = conn.getResponseCode();
+            String where = null;
+            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                where = conn.getHeaderField("Location");
+            } else if (status / 100 == 2) {
+                where = conn.getURL().getPath();   // followed it after all: the path has the tag
+            }
+            if (where == null) throw new IOException("GitHub's release page answered " + status);
+            where = where.replaceAll("/+$", "");
+            String tag = where.substring(where.lastIndexOf('/') + 1);
+            if (tag.isEmpty()) throw new IOException("GitHub's release page names no tag");
+            return tag;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** A file's size from a range request ("bytes 0-0/66118"); 0 when it isn't there. */
+    private static long sizeOf(String url) throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(15_000);
+            conn.setReadTimeout(20_000);
+            conn.setRequestProperty("Range", "bytes=0-0");
+            conn.setRequestProperty("User-Agent", "FreeMyTVPhone");
+            int status = conn.getResponseCode();
+            String range = conn.getHeaderField("Content-Range");
+            if (range != null) {
+                int slash = range.lastIndexOf('/');
+                if (slash > 0) try {
+                    return Long.parseLong(range.substring(slash + 1).trim());
+                } catch (NumberFormatException ignored) {
+                    // fall through to the length
+                }
+            }
+            if (status == 200 || status == 206) return conn.getContentLengthLong();
+            return 0;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     /** "v1.2-3" as version 1.2 and code 3 (the asset's tag is the same as the app's own). */
@@ -83,40 +161,29 @@ final class Updates {
         }
     }
 
-    /** Reads the latest release from the GitHub API. The tag is "v2.5-12": a name and a version code. */
+    /** Free My TV's newest release on the TV: the tag ("v2.8-15") is a name and a version code. */
     static Release latest() throws IOException, JSONException {
-        JSONObject json = new JSONObject(get(Const.TV_RELEASE));
-        String tag = json.optString("tag_name", "");
-        String version = tag;
-        int code = 0;
-        int dash = tag.lastIndexOf('-');
-        if (dash > 0) {
-            version = tag.substring(0, dash);
-            try {
-                code = Integer.parseInt(tag.substring(dash + 1));
-            } catch (NumberFormatException ignored) {
-                // a tag without a code: only the name is known
-            }
-        }
-        if (version.startsWith("v")) version = version.substring(1);
-        JSONArray assets = json.optJSONArray("assets");
-        if (assets != null) {
-            for (int i = 0; i < assets.length(); i++) {
-                JSONObject a = assets.optJSONObject(i);
-                if (a == null) continue;
-                String name = a.optString("name", "");
-                if (name.equals(APK)) return new Release(version, code, a.optString("browser_download_url"), a.optLong("size"));
-            }
-        }
-        throw new IOException("The release doesn't hold " + APK + " yet. Try again after its build finishes.");
+        JSONObject json = release(Const.TV_RELEASE, Const.TV_PAGE, Const.TV_DOWNLOADS, Const.APK_NAME);
+        return from(json, Const.APK_NAME);
     }
 
     /** This phone app's latest release: its version name and code, from the repository's latest release tag. */
     static Release phoneLatest() throws IOException, JSONException {
-        JSONObject json = new JSONObject(get(Const.PHONE_RELEASE));
+        JSONObject json = release(Const.PHONE_RELEASE, Const.PHONE_PAGE, Const.PHONE_DOWNLOADS, Const.PHONE_APK);
+        return from(json, Const.PHONE_APK);
+    }
+
+    private static Release from(JSONObject json, String file) throws IOException, JSONException {
         String tag = json.optString("tag_name", "");
-        Asset a = asset(Const.PHONE_RELEASE, Const.PHONE_APK);
-        return new Release(version(tag), code(tag), a.url, a.bytes);
+        JSONArray assets = json.optJSONArray("assets");
+        Release found = null;
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a == null || !a.optString("name", "").equals(file)) continue;
+            found = new Release(version(tag), code(tag), a.optString("browser_download_url"), a.optLong("size"));
+        }
+        if (found == null) throw new IOException("The release doesn't hold " + file + " yet. Try again after its build finishes.");
+        return found;
     }
 
     /** Where the two phone APKs wait: the app's own folder, which Android doesn't empty like the cache. */

@@ -1,25 +1,25 @@
 package io.freemytv.phone;
 
-import android.content.Intent;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.File;
+import org.json.JSONObject;
 
 /**
- * Free My TV on the TV itself: what version is installed, the newest one on GitHub, and install or update it through
- * this phone's ADB connection — so a TV that isn't rooted gets the app and its updates without a cable or a computer.
+ * Free My TV on the TV: whether it is installed, which version the release has, and one button that downloads the APK
+ * from GitHub's release and installs it over ADB. The download is one bar that fills as bytes come (Progress), so the
+ * person sees it move on a slow TV connection as well as a fast one.
  */
 public class TvActivity extends Screen {
     private LinearLayout card;
-    private TextView line, detail;
-    private Button install;
-    private Progress bar;
     private int installed;
     private Updates.Release latest;
     private boolean checking;
+    private Progress bar;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -28,54 +28,56 @@ public class TvActivity extends Screen {
 
     @Override void refresh() {
         body.removeAllViews();
-        body.addView(Ui.title(this, "Free My TV on the TV"));
-        Ui.add(body, Ui.body(this, "The TV runs Free My TV, which does the cleaning. This app installs and updates it; "
-                + "nothing is built on the phone."));
+
+        LinearLayout hero = addHero(Ui.HERO[2]);
+        hero.addView(Ui.overline(this, "Free My TV"));
+        hero.addView(Ui.display(this, "On the TV"));
+        hero.addView(Ui.text(this, "The clean-up itself. This phone only carries it to the TV and asks it to switch.",
+                13.5f, Ui.DIM));
 
         card = Ui.card(this);
-        LinearLayout head = Ui.row(this);
-        line = Ui.text(this, "Checking…", 17, Ui.TEXT);
-        line.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        head.addView(line, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(head);
-        detail = Ui.body(this, "");
-        Ui.addBody(card, detail);
-        bar = new Progress(this);
-        bar.setVisibility(android.view.View.GONE);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 8));
-        barLp.topMargin = Ui.dp(this, 14);
-        card.addView(bar, barLp);
-        install = Ui.button(this, "Install Free My TV", true);
-        install.setOnClickListener(v -> install());
-        Ui.addWithTop(card, install, 14);
-        Ui.addWithTop(body, card, 14);
+        body.addView(card, Ui.cardLp(this));
 
-        if (!checking) check();
+        Button check = Ui.ghost(this, "Check for a newer build");
+        check.setOnClickListener(v -> {
+            latest = null;
+            installed = -1;
+            refresh();
+        });
+        body.addView(check, Ui.cardLp(this));
+
+        if (installed == 0 && latest == null && !checking) {
+            check();
+        } else {
+            paint();
+        }
     }
 
     private void check() {
         checking = true;
-        line.setText("Checking the TV and GitHub…");
-        detail.setText("");
-        install.setEnabled(false);
-        Talk.onTv(this, tv -> (Object) Updates.installedCode(tv.connection()), new Talk.Then<Object>() {
-            @Override public void ok(Object value) {
-                if (!Talk.isShown(TvActivity.this)) return;
-                installed = ((Number) value).intValue();
-                finishCheck();
+        card.removeAllViews();
+        card.addView(Ui.body(this, "Reading the TV and GitHub's release…"));
+        Talk.onTv(this, tv -> {
+            int code = Updates.installedCode(tv.connection());
+            return code;
+        }, new Talk.Then<Integer>() {
+            @Override public void ok(Integer code) {
+                installed = code;
+                look();
             }
 
             @Override public void failed(String message) {
                 if (!Talk.isShown(TvActivity.this)) return;
-                installed = -1;
-                line.setText("The TV couldn't be reached");
-                detail.setText(message);
+                installed = -2;
+                card.removeAllViews();
+                card.addView(Ui.text(TvActivity.this, "The TV didn't answer", 16, Ui.DANGER));
+                Ui.addBody(card, Ui.body(TvActivity.this, message));
                 checking = false;
-                install.setOnClickListener(v -> install());
-                install.setEnabled(true);
-                install.setText("Try again");
             }
         });
+    }
+
+    private void look() {
         Talk.off(new Talk.Then<Updates.Release>() {
             @Override public void ok(Updates.Release r) {
                 latest = r;
@@ -85,11 +87,11 @@ public class TvActivity extends Screen {
             @Override public void failed(String message) {
                 if (!Talk.isShown(TvActivity.this)) return;
                 latest = null;
-                detail.setText(detail.getText() + (detail.getText().length() > 0 ? "\n" : "") + "GitHub: " + message);
                 checking = false;
-                install.setText(installed == 0 ? "Install Free My TV" : "Update");
-                install.setOnClickListener(v -> install());
-                install.setEnabled(false);
+                if (card == null) return;
+                card.removeAllViews();
+                card.addView(Ui.text(TvActivity.this, "GitHub couldn't be asked", 16, Ui.WARN));
+                Ui.addBody(card, Ui.body(TvActivity.this, message));
             }
         }, Updates::latest);
     }
@@ -97,75 +99,87 @@ public class TvActivity extends Screen {
     private void finishCheck() {
         checking = false;
         if (installed == -1) return;
-        String have = installed == 0 ? "not installed" : "version code " + installed;
-        if (latest == null) {
-            line.setText(installed == 0 ? "Not installed on the TV" : "Installed on the TV");
-            install.setText(installed == 0 ? "Install Free My TV" : "Update");
-            install.setEnabled(true);
-            return;
-        }
-        String newest = "Free My TV " + latest.version + " (" + latest.code + ")";
-        boolean behind = installed < latest.code;
-        line.setText(installed == 0 ? "Not installed on the TV" : behind ? "An update is ready" : "Up to date");
-        detail.setText("On the TV: " + have + ". Newest on GitHub: " + newest + ".");
-        install.setText(installed == 0 ? "Install " + newest : behind ? "Update to " + latest.version : "Reinstall " + latest.version);
-        install.setEnabled(true);
-        install.setOnClickListener(v -> install());
+        if (!Talk.isShown(this)) return;
+        paint();
     }
 
-    private void install() {
+    private void paint() {
+        if (card == null) return;
+        card.removeAllViews();
+        if (installed == -2) return;
+        String have = installed == 0 ? "not installed" : "version code " + installed;
+        card.addView(Ui.overline(this, "On the TV"));
+        card.addView(Ui.display(this, installed == 0 ? "Not installed" : "Installed"));
+        card.addView(Ui.body(this, installed == 0 ? "Free My TV isn't on the TV yet."
+                : "Free My TV is on the TV, " + have + "."));
+
         if (latest == null) {
-            check();
-            return;
+            if (checking) card.addView(Ui.body(this, "Checking GitHub's release…"));
+            else card.addView(Ui.body(this, "GitHub's release couldn't be read. Check the connection and try again."));
+        } else {
+            boolean newer = installed == 0 || latest.code > installed;
+            LinearLayout release = Ui.row(this);
+            release.setPadding(0, Ui.dp(this, 12), 0, 0);
+            release.addView(Ui.text(this, "GitHub's release: " + latest.version + " (" + latest.code + ")", 13.5f, Ui.DIM),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            release.addView(Ui.pill(this, newer ? "NEW" : "CURRENT", newer ? Ui.WARN : Ui.ACCENT,
+                    Ui.tint(newer ? Ui.WARN : Ui.ACCENT, 0.14f)));
+            card.addView(release);
+            Button install = Ui.button(this, installed == 0 ? "Install Free My TV" : (newer ? "Update" : "Reinstall"), true);
+            install.setOnClickListener(v -> install());
+            Ui.addWithTop(card, install, 12);
         }
-        install.setEnabled(false);
+
+        // The bar and its line live here already, so an install updates them instead of rebuilding the screen.
+        bar = new Progress(this);
+        Ui.addWithTop(card, bar, 14);
+        bar.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(this, 10)));
+        bar.setVisibility(android.view.View.GONE);
+    }
+
+    private String line = "";
+
+    private void install() {
+        if (latest == null) return;
         bar.setVisibility(android.view.View.VISIBLE);
         bar.setPercent(0);
-        line.setText("Downloading " + latest.version + "…");
-        detail.setText("From GitHub's release, over Wi-Fi. Nothing is built on this phone.");
-        Talk.off(new Talk.Then<File>() {
-            @Override public void ok(File apk) {
+        Note.stay(this, "Downloading Free My TV from GitHub…");
+        Talk.off(new Talk.Then<java.io.File>() {
+            @Override public void ok(java.io.File apk) {
                 if (!Talk.isShown(TvActivity.this)) return;
-                send(apk);
+                Note.stay(TvActivity.this, "Downloaded. Installing on the TV…");
+                push(apk);
             }
 
             @Override public void failed(String message) {
                 if (!Talk.isShown(TvActivity.this)) return;
-                line.setText("The download failed");
-                detail.setText(message);
                 bar.setVisibility(android.view.View.GONE);
-                install.setEnabled(true);
+                Note.bar(TvActivity.this, "The download stopped: " + message);
             }
-        }, () -> Updates.download(this, latest, (done, total) -> {
-            int percent = total > 0 ? (int) (100 * done / Math.max(1, total)) : -1;
-            String both = total > 0 ? Updates.bytes(done) + " of " + Updates.bytes(total) : Updates.bytes(done) + "…";
+        }, () -> Updates.download(TvActivity.this, latest, (done, total) -> {
+            int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : -1;
             Talk.ui(() -> {
-                if (!Talk.isShown(TvActivity.this)) return;
-                bar.setPercent(percent);
-                detail.setText("From GitHub's release, over Wi-Fi · " + both);
+                if (bar != null) bar.setPercent(pct);
+                if (bar != null && pct >= 0) Note.stay(TvActivity.this, "Downloading… " + pct + "% of "
+                        + Updates.bytes(total));
             });
         }));
     }
 
-    private void send(File apk) {
-        line.setText("Installing on the TV…");
-        detail.setText("Sending " + Updates.bytes(apk.length()) + " to the TV; the TV may ask about installing from this phone.");
-        bar.setPercent(100);   // the download's done; the bar holds at its end while the TV takes it
+    private void push(java.io.File apk) {
         Talk.onTv(this, tv -> Updates.installOnTv(tv.connection(), apk), new Talk.Then<String>() {
-            @Override public void ok(String ignored) {
+            @Override public void ok(String answer) {
                 if (!Talk.isShown(TvActivity.this)) return;
-                line.setText("Installed");
-                bar.setVisibility(android.view.View.GONE);
-                Note.show(TvActivity.this, "Free My TV is installed on the TV.");
+                if (bar != null) bar.setPercent(100);
+                Note.bar(TvActivity.this, "Installed on the TV.");
+                installed = 0;
                 check();
             }
 
             @Override public void failed(String message) {
                 if (!Talk.isShown(TvActivity.this)) return;
-                line.setText("The TV didn't install it");
-                detail.setText(message + "\n\nIf it says a signature doesn't match, uninstall the old Free My TV on the TV once.");
-                bar.setVisibility(android.view.View.GONE);
-                install.setEnabled(true);
+                if (bar != null) bar.setVisibility(android.view.View.GONE);
+                Note.stay(TvActivity.this, "The TV didn't take it: " + message);
             }
         });
     }

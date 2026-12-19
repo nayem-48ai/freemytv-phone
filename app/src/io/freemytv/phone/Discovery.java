@@ -1,7 +1,7 @@
 package io.freemytv.phone;
 
 import android.content.Context;
-import android.os.Build;
+import android.os.SystemClock;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -13,18 +13,22 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Finds the TV on the same Wi-Fi.
  *
- * <p>Cheap first: the last TV found is tried (it keeps its address), then every address this phone is on, then its
- * subnet scan with a short timeout. A scan of a /24 is about 254 sockets opened two at a time on 8 short-lived threads,
- * which is nothing on a low-end phone and never runs on the main thread.
+ * <p>Cheap first: the last TV found is tried (it keeps its address), then its subnet is asked in one quick wave. A
+ * /24 that is up answers in about two seconds: 254 addresses, 24 short-lived probes, all started at once, a
+ * quarter-second to connect and half a second to hear ADB's own header back. Ports that nobody listens on are
+ * refused at once, so only the dead addresses cost the whole timeout.
+ *
+ * <p>Nothing here runs on the main thread, and nothing is kept after a scan: one list of candidates and one result.
  */
 final class Discovery {
     /** One TV as a candidate: an address and the port that answered ADB. */
@@ -46,6 +50,12 @@ final class Discovery {
         /** Called on the calling (background) thread with a short "what's happening". */
         void say(String what);
     }
+
+    /** The whole scan's budget: a slow Wi-Fi still gets its answer, a lost one doesn't hang the screen. */
+    private static final long BUDGET_MS = 45_000;
+    private static final int CONNECT_MS = 350, ANSWER_MS = 600;
+    /** How long the scan keeps looking for a second TV once one has answered. */
+    private static final long AFTER_FIRST_MS = 2_500;
 
     private Discovery() {}
 
@@ -70,12 +80,33 @@ final class Discovery {
         return new ArrayList<>(out);
     }
 
+    /** This phone's own addresses, so the scan doesn't knock on itself. */
+    private static Set<String> own() {
+        Set<String> out = new LinkedHashSet<>();
+        try {
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
+                    InetAddress a = ia.getAddress();
+                    if (a instanceof Inet4Address) out.add(a.getHostAddress());
+                }
+            }
+        } catch (Exception ignored) {
+            // no interfaces: nothing to skip
+        }
+        return out;
+    }
+
     /** Asks ADB at that address and port to say who it is; the port when it answers, else 0. */
     static int adbPort(String host, int port) {
+        return probe(host, port, CONNECT_MS, ANSWER_MS);
+    }
+
+    private static int probe(String host, int port, int connectMs, int answerMs) {
         for (int candidate : port > 0 ? new int[]{port} : Const.PORTS) {
             try (Socket s = new Socket()) {
-                s.connect(new java.net.InetSocketAddress(host, candidate), 700);
-                s.setSoTimeout(900);
+                s.connect(new java.net.InetSocketAddress(host, candidate), connectMs);
+                s.setSoTimeout(answerMs);
                 s.getOutputStream().write(Adb.hello());
                 s.getOutputStream().flush();
                 if (Adb.answered(s)) return candidate;
@@ -92,11 +123,11 @@ final class Discovery {
     }
 
     /**
-     * Looks for a TV: the last one (when given), the phone itself, and then each subnet. Returns the first answer;
-     * an empty list when there is none.
+     * Looks for a TV: the last one (when given), then each address of the phone's subnets at once. Returns what
+     * answered — an empty list when nothing did.
      */
     static List<Found> find(Context c, String lastHost, int lastPort, Progress progress) {
-        List<Found> found = new ArrayList<>();
+        List<Found> found = Collections.synchronizedList(new ArrayList<>());
         if (lastHost != null && !lastHost.isEmpty()) {
             if (progress != null) progress.say("Checking the TV we used last time…");
             int answered = adbPort(lastHost, lastPort);
@@ -110,43 +141,69 @@ final class Discovery {
             if (progress != null) progress.say("This phone isn't on Wi-Fi. Join the TV's network and try again.");
             return found;
         }
+
+        Set<String> skip = own();
+        ConcurrentLinkedQueue<Found> queue = new ConcurrentLinkedQueue<>();
+        for (String subnet : subnets) {
+            for (int i = 1; i < 255; i++) {
+                String host = subnet + "." + i;
+                if (!skip.contains(host)) queue.add(new Found(host, 0));
+            }
+        }
+
         if (progress != null) progress.say("Scanning " + subnets.get(0) + ".x for the TV…");
-        int threads = Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors()));
+        int threads = Math.min(24, Math.max(6, Runtime.getRuntime().availableProcessors() * 4));
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        try {
-            Set<String> hosts = new LinkedHashSet<>();
-            for (String subnet : subnets) for (int i = 1; i < 255; i++) hosts.add(subnet + "." + i);
-            List<Callable<Found>> jobs = new ArrayList<>();
-            for (String host : hosts) {
-                jobs.add(() -> {
-                    int answered = adbPort(host, 0);
-                    return answered > 0 ? new Found(host, answered) : null;
-                });
-            }
-            List<Future<Found>> answers = pool.invokeAll(jobs, 90, TimeUnit.SECONDS);
-            for (Future<Found> f : answers) {
-                try {
-                    Found one = f.get();
-                    if (one != null) found.add(one);
-                } catch (Exception ignored) {
-                    // cancelled or failed: not a TV
+        CountDownLatch done = new CountDownLatch(queue.size());
+        AtomicBoolean stop = new AtomicBoolean(false);
+        final long deadline = SystemClock.elapsedRealtime() + BUDGET_MS;
+        final long[] firstAt = {0};
+        final int port = lastPort > 0 ? lastPort : Const.DEFAULT_PORT;
+
+        for (int i = 0; i < threads; i++) {
+            pool.execute(() -> {
+                for (Found f; (f = queue.poll()) != null; ) {
+                    try {
+                        if (stop.get() || SystemClock.elapsedRealtime() > deadline) continue;
+                        int answered = probe(f.host, port, CONNECT_MS, ANSWER_MS);
+                        if (answered > 0) {
+                            found.add(new Found(f.host, answered));
+                            synchronized (firstAt) {
+                                if (firstAt[0] == 0) firstAt[0] = SystemClock.elapsedRealtime();
+                            }
+                        } else if (firstAt[0] > 0
+                                && SystemClock.elapsedRealtime() - firstAt[0] > AFTER_FIRST_MS) {
+                            stop.set(true);   // a TV answered and this one didn't: enough
+                        }
+                    } finally {
+                        done.countDown();
+                    }
                 }
+            });
+        }
+        try {
+            // Stop the moment nothing is left, or at the budget, whichever comes first.
+            while (done.getCount() > 0) {
+                if (done.await(250, TimeUnit.MILLISECONDS)) break;
+                if (SystemClock.elapsedRealtime() > deadline || stop.get()) break;
             }
-            // Phones and routers hold several ports; keep the first answer on a network, and all of them when >1 Tvs.
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            stop.set(true);
             pool.shutdownNow();
         }
+
         if (found.isEmpty() && progress != null) {
             progress.say("No TV answered. Check that network debugging is on in the TV's settings.");
         }
+        // The first answer is the TV most likely picked by the person; keep them all if several answered.
         return found;
     }
 
     /** A short human name for this phone, so the TV's permission prompt isn't a mystery. */
     static String phoneName() {
-        String model = Build.MODEL == null ? "phone" : Build.MODEL;
-        return "Free My TV Phone (" + model + ")";
+        String model = android.os.Build.MODEL;
+        return model == null || model.isEmpty() ? "this phone" : model;
     }
 }

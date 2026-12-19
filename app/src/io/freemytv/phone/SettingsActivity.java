@@ -33,6 +33,7 @@ import java.util.Map;
  */
 public class SettingsActivity extends Screen {
     private static final int PICK_WALLPAPER = 41;
+    private static final int PICK_LOOK = 42;
 
     /** The choices of each word setting and how they read on the phone: the TV's values on the left. */
     private static final Map<String, String[]> CHOICES = new LinkedHashMap<>();
@@ -91,18 +92,28 @@ public class SettingsActivity extends Screen {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setUp(this, "Home Settings", true);
+        setUp(this, null, false);
+    }
+
+    @Override Place place() {
+        return Place.SETTINGS;
     }
 
     @Override void refresh() {
         body.removeAllViews();
-        body.addView(Ui.title(this, "Home Settings"));
-        Ui.add(body, Ui.body(this, "These are Free My TV's own settings. Changes go to the TV straight away and pass the same "
-                + "checks the TV uses for its own settings file."));
+        LinearLayout hero = addHero(Ui.HERO[1]);
+        hero.addView(Ui.overline(this, "Home Settings"));
+        hero.addView(Ui.display(this, "Free My TV"));
+        hero.addView(Ui.text(this, heroLine(), 13.5f, Ui.DIM));
         list = Ui.column(this);
-        Ui.addWithTop(body, list, 12);
+        body.addView(list);
         if (keys == null) load();
         else paint();
+    }
+
+    private String heroLine() {
+        if (keys == null) return "Reading the TV's own settings…";
+        return "Every change goes to the TV straight away and passes the same checks the TV uses for its own file.";
     }
 
     private void load() {
@@ -421,6 +432,14 @@ public class SettingsActivity extends Screen {
             }
         });
         card.addView(pick);
+        Button gallery = Ui.button(this, "Choose a look from the app…", true);
+        gallery.setOnClickListener(v -> {
+            Intent i = new Intent(this, LooksActivity.class);
+            i.putExtra(LooksActivity.EXTRA_PICK, true);
+            startActivityForResult(i, PICK_LOOK);
+        });
+        Ui.addWithTop(card, gallery, 10);
+        card.addView(Ui.body(this, "The looks are drawn for a TV: 2560 × 1440, one per mood."));
         list.addView(card, Ui.cardLp(this));
     }
 
@@ -467,7 +486,13 @@ public class SettingsActivity extends Screen {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != PICK_WALLPAPER || res != RESULT_OK || data == null || data.getData() == null) return;
+        if (res != RESULT_OK || data == null) return;
+        if (req == PICK_LOOK) {
+            String file = data.getStringExtra(LooksActivity.EXTRA_FILE);
+            if (file != null && !file.isEmpty()) sendLook(file);
+            return;
+        }
+        if (req != PICK_WALLPAPER || data.getData() == null) return;
         Uri uri = data.getData();
         Talk.off(new Talk.Then<byte[]>() {
             @Override public void ok(byte[] bytes) {
@@ -478,6 +503,24 @@ public class SettingsActivity extends Screen {
                 Note.show(SettingsActivity.this, message);
             }
         }, () -> Files.read(SettingsActivity.this, uri, 20 << 20));
+    }
+
+    /** A picture from the app's own gallery (a look): it is already on the phone, so it goes as it is. */
+    private void sendLook(String asset) {
+        Note.show(this, "Sending the look to the TV…");
+        Talk.onTv(this, tv -> tv.photoPut(Looks.read(this, asset), asset.substring(asset.lastIndexOf('/') + 1)),
+                new Talk.Then<JSONObject>() {
+                    @Override public void ok(JSONObject answer) {
+                        if (!Talk.isShown(SettingsActivity.this)) return;
+                        if (answer.optBoolean("ok", false)) Note.show(SettingsActivity.this, "The TV is importing the picture.");
+                        else Note.show(SettingsActivity.this, answer.optString("error", "The TV didn't take the picture."));
+                    }
+
+                    @Override public void failed(String message) {
+                        if (!Talk.isShown(SettingsActivity.this)) return;
+                        Note.show(SettingsActivity.this, message);
+                    }
+                });
     }
 
     private void sendWallpaper(byte[] image, String name) {

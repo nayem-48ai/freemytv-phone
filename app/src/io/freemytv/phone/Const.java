@@ -22,11 +22,15 @@ final class Const {
     /** The TV app's release page (the phone downloads and installs from here; nothing is built on the phone). */
     static final String TV_REPO = "nayem-48ai/freemytv-bhabaniganj-tv";
     static final String TV_RELEASE = "https://api.github.com/repos/" + TV_REPO + "/releases/latest";
+    static final String TV_PAGE = "https://github.com/" + TV_REPO + "/releases/latest";
+    static final String TV_DOWNLOADS = "https://github.com/" + TV_REPO + "/releases/download/";
     static final String APK_NAME = "FreeMyTV.apk";
 
     /** This app's own release, for updating the phone from the phone (the same repository's Actions build it). */
     static final String PHONE_REPO = "nayem-48ai/freemytv-phone";
     static final String PHONE_RELEASE = "https://api.github.com/repos/" + PHONE_REPO + "/releases/latest";
+    static final String PHONE_PAGE = "https://github.com/" + PHONE_REPO + "/releases/latest";
+    static final String PHONE_DOWNLOADS = "https://github.com/" + PHONE_REPO + "/releases/download/";
     static final String PHONE_APK = "FreeMyTVPhone.apk";
     static final String PHONE_FILE = "phone-" + PHONE_APK;   // in the app's own folder: the cache can be emptied first
 

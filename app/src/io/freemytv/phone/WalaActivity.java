@@ -3,6 +3,7 @@ package io.freemytv.phone;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -20,13 +21,24 @@ public class WalaActivity extends Screen {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setUp(this, "WalaTV", true);
+        setUp(this, null, false);
+    }
+
+    @Override Place place() {
+        return Place.WALATV;
     }
 
     @Override void refresh() {
         body.removeAllViews();
-        body.addView(Ui.title(this, "WalaTV"));
-        Ui.add(body, Ui.body(this, "WalaTV is the live TV app on this TV, and Free My TV's Netflix button can open it."));
+
+        LinearLayout hero = addHero(Ui.HERO[3]);
+        hero.addView(Ui.overline(this, "WalaTV"));
+        String state = status == null ? "Reading…"
+                : !status.optBoolean("installed", false) ? "Not installed"
+                : status.optBoolean("paid", false) ? "Key active" : "Free key";
+        hero.addView(Ui.display(this, state));
+        hero.addView(Ui.text(this, "The live TV app on this TV. Free My TV's Netflix button can open it.", 13.5f, Ui.DIM));
+
         card = Ui.card(this);
         body.addView(card, Ui.cardLp(this));
         if (status == null) check();
@@ -37,14 +49,14 @@ public class WalaActivity extends Screen {
         card.removeAllViews();
         card.addView(Ui.body(this, "Reading WalaTV on the TV…"));
         Talk.onTv(this, tv -> {
-            // WalaTV's activation lives in its private folder: ask for root first, which some Tvs allow.
+            // WalaTV's activation lives in its private folder: ask for root first, which some TVs allow.
             tv.root();
             return tv.walatvStatus();
         }, new Talk.Then<JSONObject>() {
             @Override public void ok(JSONObject s) {
                 if (!Talk.isShown(WalaActivity.this)) return;
                 status = s;
-                paint();
+                refresh();
             }
 
             @Override public void failed(String message) {
@@ -74,10 +86,10 @@ public class WalaActivity extends Screen {
         boolean paid = s.optBoolean("paid", false);
 
         LinearLayout head = Ui.row(this);
-        head.addView(Ui.text(this, "WalaTV", 18, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(Ui.text(this, "WalaTV", 17, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(Ui.pill(this, !installed ? "NOT INSTALLED" : paid ? "KEY ACTIVE" : "FREE",
-                !installed ? Ui.TEXT : paid ? Ui.ON_ACCENT : Ui.ON_ACCENT,
-                !installed ? Ui.CARD_2 : paid ? Ui.ACCENT : Ui.WARN));
+                !installed ? Ui.DIM : Ui.ON_ACCENT, !installed ? Ui.tint(Ui.DIM, 0.14f)
+                        : Ui.ACCENT));
         card.addView(head);
 
         String version = s.optString("versionName", "");
@@ -102,7 +114,7 @@ public class WalaActivity extends Screen {
         Button rescan = Ui.button(this, "Check again", true);
         rescan.setOnClickListener(v -> {
             status = null;
-            check();
+            refresh();
         });
         Ui.addWithTop(card, rescan, 14);
 
@@ -133,7 +145,7 @@ public class WalaActivity extends Screen {
         try {
             startActivityForResult(i, PICK);
         } catch (RuntimeException e) {
-            Note.show(this, "This phone has no file picker.");
+            Note.bar(this, "This phone has no file picker.");
         }
     }
 
@@ -147,7 +159,7 @@ public class WalaActivity extends Screen {
             }
 
             @Override public void failed(String message) {
-                Note.show(WalaActivity.this, message);
+                Note.bar(WalaActivity.this, message);
             }
         }, () -> Files.read(WalaActivity.this, uri, 256 * 1024));
     }
@@ -166,14 +178,14 @@ public class WalaActivity extends Screen {
         }, new Talk.Then<JSONObject>() {
             @Override public void ok(JSONObject answer) {
                 if (!Talk.isShown(WalaActivity.this)) return;
-                if (activation != null) Note.show(WalaActivity.this, "Sent. Reading WalaTV again…");
+                if (activation != null) Note.bar(WalaActivity.this, "Sent. Reading WalaTV again…");
                 status = null;
-                check();
+                refresh();
             }
 
             @Override public void failed(String message) {
                 if (!Talk.isShown(WalaActivity.this)) return;
-                Note.show(WalaActivity.this, "The TV didn't take it: " + message + ". Root is needed for WalaTV's activation.");
+                Note.stay(WalaActivity.this, "The TV didn't take it: " + message + ". Root is needed for WalaTV's activation.");
             }
         });
     }
