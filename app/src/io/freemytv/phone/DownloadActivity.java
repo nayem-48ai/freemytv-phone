@@ -124,6 +124,17 @@ public class DownloadActivity extends Screen {
 
     /** Downloads it (bar filling as it comes), then installs it where the person asked: on the TV for WalaTV. */
     private void start() {
+        // A download that already succeeded stays on the phone: use it instead of asking for it again and again.
+        if (WALATV.equals(what)) {
+            File saved = Updates.phoneFile(this, Const.WALATV_FILE);
+            if (saved.isFile() && saved.length() > 256 * 1024) {
+                line.setText("WalaTV is on this phone");
+                detail.setText(Updates.bytes(saved.length()) + " from the last download. Installing it on the TV now.");
+                bar.setVisibility(android.view.View.VISIBLE);
+                install(saved);
+                return;
+            }
+        }
         working = true;
         go.setEnabled(false);
         bar.setVisibility(android.view.View.VISIBLE);

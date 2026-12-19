@@ -53,6 +53,9 @@ final class Geo {
             } catch (JSONException e) {
                 throw new IOException("the city service sent an unreadable answer");
             }
+            // Small villages (for example Bhabaniganj) are often missing from Open-Meteo's list of big places. The
+            // free OpenStreetMap geocoder covers them, so fall back to it before saying "no city found".
+            if (results == null || results.length() == 0) return nominatim(query);
             List<String[]> out = new ArrayList<>();
             Set<String> seen = new HashSet<>();
             for (int i = 0; results != null && i < results.length(); i++) {
@@ -74,6 +77,57 @@ final class Geo {
                 }
                 out.add(new String[]{label.toString(), city,
                         coord(latitude), coord(longitude)});
+                if (out.size() >= 10) break;
+            }
+            return out;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** OpenStreetMap's geocoder: the same open data, a much longer list of villages and towns. */
+    private static List<String[]> nominatim(String name) throws IOException {
+        String url = "https://nominatim.openstreetmap.org/search?format=json&limit=10&addressdetails=1&q="
+                + URLEncoder.encode(name, "UTF-8");
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("User-Agent", "FreeMyTVPhone/1.5");
+            if (conn.getResponseCode() != 200) throw new IOException("the place service answered " + conn.getResponseCode());
+            StringBuilder page = new StringBuilder();
+            InputStream in = conn.getInputStream();
+            try {
+                byte[] buf = new byte[8192];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    page.append(new String(buf, 0, n, "UTF-8"));
+                    if (page.length() > 256 * 1024) break;
+                }
+            } finally {
+                in.close();
+            }
+            JSONArray found;
+            try {
+                found = new JSONObject("{\"results\":" + page + "}").optJSONArray("results");
+            } catch (JSONException e) {
+                throw new IOException("the place service sent an unreadable answer");
+            }
+            List<String[]> out = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; found != null && i < found.length(); i++) {
+                JSONObject r = found.optJSONObject(i);
+                if (r == null || r.optString("lat", "").isEmpty() || r.optString("lon", "").isEmpty()) continue;
+                String label = r.optString("display_name", r.optString("name", ""));
+                int comma = label.indexOf(',');
+                String city = comma > 0 ? label.substring(0, comma).trim() : label.trim();
+                if (city.isEmpty() || !seen.add(label)) continue;
+                try {
+                    out.add(new String[]{label, city, coord(Double.parseDouble(r.optString("lat"))),
+                            coord(Double.parseDouble(r.optString("lon")))});
+                } catch (NumberFormatException ignored) {
+                    // a result without numbers isn't a place the TV can use
+                }
                 if (out.size() >= 10) break;
             }
             return out;

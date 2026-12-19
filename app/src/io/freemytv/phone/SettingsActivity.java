@@ -228,6 +228,10 @@ public class SettingsActivity extends Screen {
                     Collections.swap(order, at, at + 1);
                     draw[0].run();
                 }));
+                row.addView(smallButton("×", () -> {
+                    order.remove(at);
+                    draw[0].run();
+                }));
                 container.addView(row);
             }
             for (int i = 0; i < names.length; i++) {

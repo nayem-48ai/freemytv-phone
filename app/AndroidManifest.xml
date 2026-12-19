@@ -3,8 +3,8 @@
      Home Settings, updates it from GitHub, and shows WalaTV's Key status. No permissions beyond the internet. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.freemytv.phone"
-    android:versionCode="6"
-    android:versionName="1.5">
+    android:versionCode="7"
+    android:versionName="1.6">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -17,7 +17,7 @@
     <!-- The TV is found by its address on the Wi-Fi; no location permission is needed for that on Android 26+. -->
 
     <application
-        android:label="Free My TV Phone"
+        android:label="Free My TV"
         android:icon="@drawable/ic_launcher"
         android:allowBackup="true"
         android:supportsRtl="true"

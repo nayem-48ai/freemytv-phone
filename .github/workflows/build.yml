@@ -78,4 +78,10 @@ jobs:
             Location & weather card (city search via the same free geocoder the TV uses). The wallpaper button opens
             the picture gallery, and any image picked there is centre-cropped to 2560 x 1440 on the phone before it is
             sent. Update Free My TV on the TV to 2.9 first for the new WalaTV ops.
+
+            1.6 (7): fixes every file push to the TV (the ADB SEND packet carried the mode in the wrong form and waited
+            for an acknowledgement adbd never sends, so installs, settings, wallpapers and activation files all failed).
+            WalaTV installs on the TV and reuses a finished download instead of asking again; Top Buttons can be removed;
+            city search falls back to OpenStreetMap so villages such as Bhabaniganj are found; the launcher name is now
+            simply "Free My TV".
           fail_on_unmatched_files: true

@@ -291,18 +291,20 @@ final class Adb implements Closeable {
         try {
             // The sync protocol answers every chunk: "OKAY" (8 bytes) or "FAIL" and a reason. Reading them is what
             // makes a big push reliable, so each step waits for its own answer.
-            byte[] path = remotePath.getBytes(StandardCharsets.UTF_8);
-            ByteBuffer head = ByteBuffer.allocate(8 + path.length + 4).order(ByteOrder.LITTLE_ENDIAN);
-            head.put("SEND".getBytes(StandardCharsets.US_ASCII)).putInt(path.length + 4).put(path).putInt(0x1a4);
+            // adbd's v1 SEND takes one string "path,MODE", not a path followed by a binary mode: older adbd answers
+            // "missing , in ID_SEND" to the latter, which is why every push (settings, wallpapers, TV APKs) failed.
+            byte[] spec = (remotePath + ",0644").getBytes(StandardCharsets.UTF_8);
+            ByteBuffer head = ByteBuffer.allocate(8 + spec.length).order(ByteOrder.LITTLE_ENDIAN);
+            head.put("SEND".getBytes(StandardCharsets.US_ASCII)).putInt(spec.length).put(spec);
             sendStream(local, remote, head.array());
-            syncReply(local, "the file couldn't be opened");
 
+            // adbd acknowledges only the whole transfer (after DONE), not each SEND/DATA packet: waiting for an answer
+            // here blocks forever. An early FAIL stays in the socket and is read by the one syncReply below.
             for (int at = 0; at < data.length; at += 60 * 1024) {
                 int length = Math.min(60 * 1024, data.length - at);
                 ByteBuffer chunk = ByteBuffer.allocate(8 + length).order(ByteOrder.LITTLE_ENDIAN);
                 chunk.put("DATA".getBytes(StandardCharsets.US_ASCII)).putInt(length).put(data, at, length);
                 sendStream(local, remote, chunk.array());
-                syncReply(local, "the file couldn't be written");
             }
             ByteBuffer done = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
             done.put("DONE".getBytes(StandardCharsets.US_ASCII)).putInt((int) (System.currentTimeMillis() / 1000));
