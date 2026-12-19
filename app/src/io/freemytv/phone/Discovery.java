@@ -70,17 +70,25 @@ final class Discovery {
         return new ArrayList<>(out);
     }
 
-    /** Whether ADB answers at that address and port. */
-    static boolean reachable(String host, int port) {
-        for (int port2 : port == 0 ? Const.PORTS : new int[]{port}) {
+    /** Asks ADB at that address and port to say who it is; the port when it answers, else 0. */
+    static int adbPort(String host, int port) {
+        for (int candidate : port > 0 ? new int[]{port} : Const.PORTS) {
             try (Socket s = new Socket()) {
-                s.connect(new java.net.InetSocketAddress(host, port2), 700);
-                return true;
+                s.connect(new java.net.InetSocketAddress(host, candidate), 700);
+                s.setSoTimeout(900);
+                s.getOutputStream().write(Adb.hello());
+                s.getOutputStream().flush();
+                if (Adb.answered(s)) return candidate;
             } catch (Exception ignored) {
-                // closed or slow: not this one
+                // closed, slow or not ADB: try the next port
             }
         }
-        return false;
+        return 0;
+    }
+
+    /** Whether the TV's ADB answers at that address (on its port, or one of the usual ones). */
+    static boolean reachable(String host, int port) {
+        return adbPort(host, port) > 0;
     }
 
     /**
@@ -91,8 +99,9 @@ final class Discovery {
         List<Found> found = new ArrayList<>();
         if (lastHost != null && !lastHost.isEmpty()) {
             if (progress != null) progress.say("Checking the TV we used last time…");
-            if (reachable(lastHost, lastPort)) {
-                found.add(new Found(lastHost, lastPort));
+            int answered = adbPort(lastHost, lastPort);
+            if (answered > 0) {
+                found.add(new Found(lastHost, answered));
                 return found;
             }
         }
@@ -101,7 +110,7 @@ final class Discovery {
             if (progress != null) progress.say("This phone isn't on Wi-Fi. Join the TV's network and try again.");
             return found;
         }
-        if (progress != null) progress.say("Scanning " + subnets.get(0) + ".x on port 5555…");
+        if (progress != null) progress.say("Scanning " + subnets.get(0) + ".x for the TV…");
         int threads = Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors()));
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
@@ -110,13 +119,11 @@ final class Discovery {
             List<Callable<Found>> jobs = new ArrayList<>();
             for (String host : hosts) {
                 jobs.add(() -> {
-                    for (int port : Const.PORTS) {
-                        if (reachable(host, port)) return new Found(host, port);
-                    }
-                    return null;
+                    int answered = adbPort(host, 0);
+                    return answered > 0 ? new Found(host, answered) : null;
                 });
             }
-            List<Future<Found>> answers = pool.invokeAll(jobs, 14, TimeUnit.SECONDS);
+            List<Future<Found>> answers = pool.invokeAll(jobs, 90, TimeUnit.SECONDS);
             for (Future<Found> f : answers) {
                 try {
                     Found one = f.get();

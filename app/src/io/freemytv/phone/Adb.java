@@ -139,6 +139,29 @@ final class Adb implements Closeable {
         }
     }
 
+    /** The first ADB message ("host::"): what a TV's adbd answers to show it is listening. */
+    static byte[] hello() {
+        ByteBuffer b = ByteBuffer.allocate(24 + 7).order(ByteOrder.LITTLE_ENDIAN);
+        byte[] data = "host::\0".getBytes(StandardCharsets.US_ASCII);
+        b.putInt(CNXN).putInt(VERSION).putInt(MAX_DATA).putInt(data.length).putInt(0).putInt(CNXN ^ 0xffffffff);
+        b.put(data);
+        return b.array();
+    }
+
+    /** Whether the bytes on this socket are an ADB answer (its header, CNXN or AUTH), not some other service. */
+    static boolean answered(Socket s) throws IOException {
+        byte[] header = new byte[24];
+        new DataInputStream(s.getInputStream()).readFully(header);
+        ByteBuffer b = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+        int command = b.getInt();
+        b.getInt();
+        b.getInt();
+        int length = b.getInt();
+        b.getInt();
+        int magic = b.getInt();
+        return (command ^ 0xffffffff) == magic && (command == CNXN || command == AUTH) && length >= 0 && length <= 4096;
+    }
+
     /**
      * Connects and authenticates. If the TV doesn't know this phone's key yet, it shows "Allow USB debugging?".
      * `waiting` is called once, as soon as the TV is asked: the screen then explains what to press on the TV.

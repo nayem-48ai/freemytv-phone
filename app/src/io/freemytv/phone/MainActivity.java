@@ -1,20 +1,19 @@
 package io.freemytv.phone;
 
-import android.content.Intent;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
-/** The home screen: the TV found before, what it is showing now, and the three things to do with it. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** The home screen: the TV found before, what it is showing now, and the four things to do with it. */
 public class MainActivity extends Screen {
-    private LinearLayout tvCard;
     private TextView tvLine, tvNote, tvMode;
-    private Button analyse, update;
-    private String busy;
+    private final List<LinearLayout> actions = new ArrayList<>();
+    private boolean checking;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -23,7 +22,9 @@ public class MainActivity extends Screen {
 
     @Override void refresh() {
         Store store = new Store(this);
+        boolean known = !store.host().isEmpty();
         body.removeAllViews();
+        actions.clear();
 
         LinearLayout head = Ui.row(this);
         LinearLayout names = Ui.column(this);
@@ -38,7 +39,7 @@ public class MainActivity extends Screen {
 
         Ui.space(this, body, 16);
 
-        tvCard = Ui.card(this);
+        LinearLayout tvCard = Ui.card(this);
         LinearLayout line = Ui.row(this);
         tvMode = Ui.pill(this, "—", Ui.DIM, Ui.CARD_2);
         tvLine = Ui.text(this, "", 17, Ui.TEXT);
@@ -51,43 +52,28 @@ public class MainActivity extends Screen {
         tvNote = Ui.body(this, "");
         Ui.addBody(tvCard, tvNote);
 
-        Button find = Ui.button(this, "Find my TV", true);
-        find.setOnClickListener(v -> open(ConnectActivity.class));
-        Ui.addWithTop(tvCard, find, 14);
+        if (known) {
+            android.widget.Button change = Ui.button(this, "Find a different TV", false);
+            change.setOnClickListener(v -> open(ConnectActivity.class));
+            Ui.addWithTop(tvCard, change, 14);
+        } else {
+            android.widget.Button find = Ui.button(this, "Find my TV", true);
+            find.setOnClickListener(v -> open(ConnectActivity.class));
+            Ui.addWithTop(tvCard, find, 14);
+        }
         body.addView(tvCard, Ui.cardLp(this));
 
-        analyse = Ui.button(this, "Analyse this TV", false);
-        analyse.setOnClickListener(v -> open(AnalyseActivity.class));
-        body.addView(analyse, Ui.cardLp(this));
-        update = Ui.button(this, "Free My TV on the TV", false);
-        update.setOnClickListener(v -> open(TvActivity.class));
-        body.addView(update, Ui.cardLp(this));
-        Button home = Ui.button(this, "Home Settings on the TV", false);
-        home.setOnClickListener(v -> open(SettingsActivity.class));
-        body.addView(home, Ui.cardLp(this));
-        Button wala = Ui.button(this, "WalaTV", false);
-        wala.setOnClickListener(v -> open(WalaActivity.class));
-        body.addView(wala, Ui.cardLp(this));
+        LinearLayout list = Ui.card(this);
+        action(list, "Analyse this TV", "See what Free My TV would turn off, then clean or restore", known, AnalyseActivity.class);
+        action(list, "Free My TV on the TV", "Install or update it from its GitHub release", known, TvActivity.class);
+        action(list, "Home Settings on the TV", "Top buttons, currency, wallpaper, remote buttons", known, SettingsActivity.class);
+        action(list, "WalaTV", "Whether its Key is active, and the ad-free setup", known, WalaActivity.class);
+        body.addView(list, Ui.cardLp(this));
 
-        boolean known = !store.host().isEmpty();
-        find.setVisibility(known ? android.view.View.GONE : android.view.View.VISIBLE);
-        analyse.setEnabled(known);
-        update.setEnabled(known);
-        home.setEnabled(known);
-        home.setAlpha(known ? 1f : 0.5f);
-        wala.setEnabled(known);
-        analyse.setAlpha(known ? 1f : 0.5f);
-        update.setAlpha(known ? 1f : 0.5f);
-        wala.setAlpha(known ? 1f : 0.5f);
-
-        String device = store.device();
         if (known) {
-            tvLine.setText(device.isEmpty() ? store.host() + ":" + store.port() : device);
-            tvNote.setText(store.host() + ":" + store.port() + (modeText(store.mode()).isEmpty() ? "" : " · " + modeText(store.mode())));
-            tvMode.setText(pillFor(store.mode()));
-            tvMode.setTextColor(colorFor(store.mode()));
-            tvMode.setBackground(Ui.box(this, bgFor(store.mode()), 99, 0));
-            if (busy == null) check(false);
+            tvLine.setText(store.device().isEmpty() ? store.host() + ":" + store.port() : store.device());
+            paintStatus(store.mode(), store);
+            if (!checking) check();
         } else {
             tvLine.setText("No TV yet");
             tvNote.setText("Turn on network debugging in the TV's settings, then find it here.");
@@ -95,24 +81,52 @@ public class MainActivity extends Screen {
         }
     }
 
+    /** One full-width row in the card: a title, a quiet line and a chevron. Dimmed and inert until a TV is known. */
+    private void action(LinearLayout card, String title, String hint, boolean ready, Class<?> screen) {
+        if (card.getChildCount() > 0) Ui.divider(this, card);
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        LinearLayout text = Ui.column(this);
+        text.addView(Ui.text(this, title, 16, Ui.TEXT));
+        text.addView(Ui.body(this, hint));
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(Ui.text(this, "›", 22, Ui.DIM));
+        row.setAlpha(ready ? 1f : 0.4f);
+        // The whole row is the tap: a Button would bring its own frame into the card.
+        row.setOnClickListener(ready ? v -> open(screen) : null);
+        row.setClickable(ready);
+        card.addView(row);
+        actions.add(row);
+    }
+
+    /** Paints the TV card's lines; also used again after a check, so nothing is rebuilt under the person's finger. */
+    private void paintStatus(String mode, Store store) {
+        if (tvLine == null || tvNote == null || tvMode == null) return;
+        tvLine.setText(store.device().isEmpty() ? store.host() + ":" + store.port() : store.device());
+        tvNote.setText(store.host() + ":" + store.port() + (modeText(mode).isEmpty() ? "" : " · " + modeText(mode)));
+        tvMode.setText(pillFor(mode));
+        tvMode.setTextColor(colorFor(mode));
+        tvMode.setBackground(Ui.box(this, bgFor(mode), 99, 0));
+    }
+
     /** Asks the TV what it is doing now; quiet when it can't be reached (the home screen still works offline). */
-    private void check(boolean loud) {
-        busy = "checking";
+    private void check() {
+        checking = true;
         if (tvNote != null) tvNote.setText("Checking the TV…");
         Talk.onTv(this, tv -> tv.status(), new Talk.Then<JSONObject>() {
             @Override public void ok(JSONObject status) {
-                busy = null;
+                checking = false;
                 Store store = new Store(MainActivity.this);
                 String line = Talk.deviceLine(status);
                 if (!line.isEmpty()) store.setDevice(line);
-                store.setMode(status.optString("mode", ""));
+                String mode = status.optString("mode", "");
+                store.setMode(mode);
                 store.setLastCheck(System.currentTimeMillis());
-                if (Talk.isAlive(MainActivity.this)) refresh();
+                if (Talk.isShown(MainActivity.this)) paintStatus(mode, store);
             }
 
             @Override public void failed(String message) {
-                busy = null;
-                if (loud) Note.show(MainActivity.this, message);
+                checking = false;
                 if (tvNote != null) tvNote.setText("Can't reach the TV now. Tap Analyse to try again.");
             }
         });
